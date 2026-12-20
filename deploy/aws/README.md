@@ -29,6 +29,8 @@ getting onto the box is an auditable API call rather than a key somebody still h
 The runtime role can do exactly seven things, and the list is meant to be read:
 
 1. Invoke the Bedrock models named in `bedrock_model_ids` — enumerated, never wildcarded.
+   Leave it empty when the models are reached over HTTPS instead (OpenRouter, a gateway);
+   the runtime then has no Bedrock access at all.
 2. Pull its own image, from one ECR repository.
 3. Write to its own log group.
 4. Read secrets under its own `secret_prefix`.

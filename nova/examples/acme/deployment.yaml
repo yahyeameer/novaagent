@@ -17,6 +17,17 @@ provider:
   # The NAME of the variable, never the value.
   api_key_env: ACME_LLM_KEY
   context_window: 200000
+  #
+  # OpenRouter instead (one key, many models, pay per token):
+  #
+  #   provider: openrouter
+  #   model: anthropic/claude-sonnet-4.5      # any id from openrouter.ai/models
+  #   context_window: 200000
+  #
+  # No endpoint and no api_key_env: the runtime reads OPENROUTER_API_KEY from each agent's
+  # <profile>/.env, and `nova doctor` says so until it is there. Prompts then leave the
+  # customer's AWS account; keep `provider: bedrock` where data residency was promised.
+  # An agent can override the provider and model on its own (agents/<id>.yaml, model:).
 
 # Settings NOVA does not model, written verbatim into each agent's runtime configuration.
 # NOVA-compiled keys (plugins, approvals, agent, delegation, kanban, model) are refused

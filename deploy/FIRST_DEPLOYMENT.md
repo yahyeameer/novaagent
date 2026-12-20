@@ -203,7 +203,7 @@ Edit, in this order:
 | `policy.yaml` | Permissions and which actions need approval |
 | `knowledge.yaml` | Corpora. Point `root` at a real directory |
 | `channels.yaml` | Leave empty for the first deployment |
-| `deployment.yaml` | Provider and model. This feeds `bedrock_model_ids` |
+| `deployment.yaml` | Provider and model: `bedrock` (feeds `bedrock_model_ids`) or `openrouter` (see step 25) |
 
 Validate before going further:
 
@@ -257,9 +257,13 @@ image_uri = "…@sha256:…"       # from step 9
 ami_id    = ""                 # pin this before production
 instance_type = "t3.large"
 volume_gb     = 100
-bedrock_model_ids = ["eu.anthropic.claude-sonnet-4-20250514-v1:0"]
+bedrock_model_ids = ["eu.anthropic.claude-sonnet-4-20250514-v1:0"]   # [] for OpenRouter
 secret_prefix     = "nova/yourfirm/"
 ```
+
+Using OpenRouter instead of Bedrock? Set `bedrock_model_ids = []`, which grants the runtime
+role no Bedrock access at all. The existing 443 egress rule already reaches
+`openrouter.ai`.
 
 Then let NOVA write the integrations from the bundle, so what the agents may reach is
 derived from the declaration rather than maintained beside it:
@@ -481,7 +485,24 @@ Warnings that each agent "cannot run yet" are correct, not errors. Step 25 fixes
 ## Step 25 — The model credential
 
 Bedrock on the instance role needs no key — the role already carries
-`bedrock:InvokeModel` for the models you enumerated. For a non-Bedrock provider:
+`bedrock:InvokeModel` for the models you enumerated.
+
+**OpenRouter** (`provider: openrouter` in `deployment.yaml`) reads `OPENROUTER_API_KEY`.
+`nova doctor` reports it as missing until each agent's `.env` has it:
+
+```bash
+sudo tee /var/lib/nova/home/profiles/<agent>/.env >/dev/null <<'EOF'
+OPENROUTER_API_KEY=sk-or-v1-...
+EOF
+sudo chmod 600 /var/lib/nova/home/profiles/<agent>/.env
+```
+
+> **Data residency.** With OpenRouter, prompts and agent context leave the customer's AWS
+> account and go to OpenRouter and the model vendor it routes to. Keep `bedrock` for any
+> customer who was promised their data stays in their own cloud. The provider can be set
+> per agent, so one tenant can mix the two.
+
+For a custom (self-hosted or gateway) provider:
 
 ```bash
 sudo tee /var/lib/nova/home/profiles/<agent>/.env >/dev/null <<'EOF'
