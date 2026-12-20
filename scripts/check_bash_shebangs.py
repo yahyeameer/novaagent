@@ -14,6 +14,11 @@ import subprocess
 
 FIXED_BASH = re.compile(rb"#![ \t]*/(?:usr/)?bin/bash\b")
 
+# Files that never run under Nix or another non-FHS system. NOVA's EC2 user data runs on
+# Amazon Linux 2023, where /bin/bash is fixed, and Terraform sets
+# user_data_replace_on_change, so editing its shebang would replace a live instance.
+EXEMPT = frozenset({"deploy/aws/user_data.sh.tftpl"})
+
 
 def check(root: Path) -> list[str]:
     tracked = subprocess.run(
@@ -24,6 +29,8 @@ def check(root: Path) -> list[str]:
         if not name:
             continue
         relative = name.decode("utf-8", errors="surrogateescape")
+        if relative in EXEMPT:
+            continue
         path = root / relative
         if path.is_symlink() or not path.is_file():
             continue
