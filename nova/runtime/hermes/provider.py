@@ -36,6 +36,21 @@ NATIVE_PROVIDERS = frozenset(
     }
 )
 
+#: The variable each native provider reads its key from, for the providers where that is one
+#: unambiguous name. Readiness demands it, so a deployment switched to OpenRouter reports
+#: "missing OPENROUTER_API_KEY" at apply instead of failing on the first task with "No LLM
+#: provider configured". Absent: ``bedrock`` and ``vertex`` (cloud identity, no key),
+#: ``nous`` (OAuth), ``ollama`` (local), and providers that accept several variables
+#: (``anthropic``, ``gemini``, ``router``), where demanding one would be wrong for anyone
+#: using another. Cross-checked against ``hermes_cli.auth.PROVIDER_REGISTRY`` in the tests.
+NATIVE_CREDENTIAL_ENV = {
+    "openrouter": "OPENROUTER_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "xai": "XAI_API_KEY",
+    "fireworks": "FIREWORKS_API_KEY",
+    "azure-foundry": "AZURE_FOUNDRY_API_KEY",
+}
+
 #: The runtime refuses a model whose declared window is below this
 #: (``agent/agent_init.py``: "below the minimum 64,000 required"). Surfaced as a NOVA-side
 #: warning so it is caught at apply, not when the first task fails with a message about
@@ -99,11 +114,14 @@ def build_provider_config(provider: ProviderSpec) -> tuple[dict[str, Any], list[
         if provider.api_key_env:
             # A native provider reads its own conventional variable. Naming one here would
             # look configured and change nothing, which is worse than saying so.
-            warnings.append(
-                f"provider {provider.provider!r} resolves its own credential; "
-                f"api_key_env {provider.api_key_env!r} is recorded but the runtime will not "
-                "read it. Provide the provider's own variable in <profile>/.env instead"
-            )
+            conventional = NATIVE_CREDENTIAL_ENV.get(provider.provider)
+            if provider.api_key_env != conventional:
+                own = conventional or "the provider's own variable"
+                warnings.append(
+                    f"provider {provider.provider!r} resolves its own credential; "
+                    f"api_key_env {provider.api_key_env!r} is recorded but the runtime will "
+                    f"not read it. Provide {own} in <profile>/.env instead"
+                )
 
     # The provider key the runtime routes by is the custom entry's NAME, not the literal
     # word "custom" — that resolves to nothing and fails as "No LLM provider configured".
@@ -121,7 +139,8 @@ def required_env(provider: ProviderSpec, runtime_config: Optional[dict[str, Any]
     """Variables that must exist in the worker's environment for this agent to run.
 
     A native provider's ``api_key_env`` is excluded: the runtime resolves those credentials
-    through its own conventional variables and never reads the name declared here, so
+    through its own conventional variables (:data:`NATIVE_CREDENTIAL_ENV`, which *is*
+    demanded where it is one unambiguous name) and never reads the name declared here, so
     demanding it would send an operator to provision a variable nothing will read — and a
     readiness report that is wrong in the safe direction still trains people to ignore it.
     ``build_provider_config`` warns about the same declaration for the same reason.
@@ -129,6 +148,10 @@ def required_env(provider: ProviderSpec, runtime_config: Optional[dict[str, Any]
     names = list(provider.required_env)
     if provider.provider in NATIVE_PROVIDERS and provider.api_key_env in names:
         names.remove(provider.api_key_env)
+    conventional = NATIVE_CREDENTIAL_ENV.get(provider.provider)
+    if conventional:
+        # The variable the runtime actually reads, which the operator must provide.
+        names.insert(0, conventional)
     for value in _strings(runtime_config or {}):
         names.extend(env_references(value, required_only=True))
     return tuple(dict.fromkeys(names))

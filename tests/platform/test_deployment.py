@@ -291,3 +291,45 @@ def test_credentials_that_are_shaped_like_variable_names_are_still_refused(value
 def test_real_variable_names_are_not_mistaken_for_credentials(name):
     """A check that rejects legitimate names is one people work around."""
     assert ProviderSpec.parse(Doc({"api_key_env": name})).api_key_env == name
+
+
+def test_openrouter_is_native_and_its_key_is_demanded_by_readiness():
+    """Switching a deployment to OpenRouter must surface the one variable the runtime reads,
+    at apply, rather than as "No LLM provider configured" on the first task."""
+    spec = ProviderSpec(provider="openrouter", model="anthropic/claude-sonnet-4.5")
+    config, warnings = build_provider_config(spec)
+    assert "custom_providers" not in config
+    assert config["model"] == {"model": "anthropic/claude-sonnet-4.5", "provider": "openrouter"}
+    assert warnings == []
+    assert required_env(spec) == ("OPENROUTER_API_KEY",)
+
+
+def test_naming_the_conventional_variable_is_not_a_warning():
+    spec = ProviderSpec(provider="openrouter", model="m", api_key_env="OPENROUTER_API_KEY")
+    _, warnings = build_provider_config(spec)
+    assert warnings == []
+    assert required_env(spec) == ("OPENROUTER_API_KEY",)
+
+
+def test_a_wrong_variable_on_openrouter_names_the_right_one():
+    _, warnings = build_provider_config(
+        ProviderSpec(provider="openrouter", model="m", api_key_env="ACME_KEY")
+    )
+    assert any("Provide OPENROUTER_API_KEY" in w for w in warnings)
+
+
+def test_bedrock_still_demands_no_key():
+    assert required_env(ProviderSpec(provider="bedrock", model="m", region="eu-west-2")) == ()
+
+
+def test_native_credential_names_match_the_runtime():
+    """The map is NOVA's copy of runtime knowledge; drift would send operators to set a
+    variable the runtime never reads."""
+    from hermes_cli.auth import PROVIDER_REGISTRY
+    from nova.runtime.hermes.provider import NATIVE_CREDENTIAL_ENV, NATIVE_PROVIDERS
+
+    for name, variable in NATIVE_CREDENTIAL_ENV.items():
+        assert name in NATIVE_PROVIDERS
+        if name == "openrouter":
+            continue  # resolved by hermes_cli.runtime_provider (env:OPENROUTER_API_KEY)
+        assert PROVIDER_REGISTRY[name].api_key_env_vars == (variable,)
