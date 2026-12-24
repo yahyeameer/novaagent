@@ -28,6 +28,17 @@ provider:
   # <profile>/.env, and `nova doctor` says so until it is there. Prompts then leave the
   # customer's AWS account; keep `provider: bedrock` where data residency was promised.
   # An agent can override the provider and model on its own (agents/<id>.yaml, model:).
+  #
+  # Backup models, tried in order when the main one is down, over its limit, or refuses the
+  # key. With no `provider`, a backup uses the main one and its key:
+  #
+  #   backups:
+  #     - model: deepseek/deepseek-chat         # same provider, another model
+  #     - provider: anthropic                   # another provider: needs its own key, and
+  #       model: claude-sonnet-4-5              #   prompts go there when it is used
+  #
+  # Every agent inherits this list unless it sets its own (`model.backups`), sets
+  # `backups: []`, or names a different provider for itself.
 
 # Settings NOVA does not model, written verbatim into each agent's runtime configuration.
 # NOVA-compiled keys (plugins, approvals, agent, delegation, kanban, model) are refused

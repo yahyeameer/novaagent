@@ -45,6 +45,10 @@ AUTOMATIONS_DIR = "automations"
 #: than being stored half-valid.
 SCHEDULE_KINDS = ("cron", "interval", "once")
 
+#: What to do about runs that were due while nothing was running. ``run_once`` runs one
+#: late catch-up however many were missed; ``skip`` waits for the next due time.
+IF_MISSED = ("run_once", "skip")
+
 #: Longest declared objective. Not a safety boundary — the agent's policy is that — but a
 #: recurring instruction that runs to thousands of characters is almost always a
 #: procedure that belongs in the knowledge base, referenced by a short objective.
@@ -67,6 +71,9 @@ class AutomationSpec:
     #: What the agent should do. Reviewable, diffable, and bounded by the agent's policy.
     objective: str
     enabled: bool = True
+    #: One of :data:`IF_MISSED`. Empty keeps the runtime's own rule: recurring work runs
+    #: once late, a one-off that is more than a couple of minutes late is dropped.
+    if_missed: str = ""
     #: Business actions this work is expected to need. Validated at compile time against
     #: the owning agent's grants; never *widens* anything.
     permissions: tuple[str, ...] = ()
@@ -95,6 +102,7 @@ class AutomationSpec:
             schedule=doc.str_("schedule", required=True),
             objective=doc.str_("objective", required=True),
             enabled=doc.bool_("enabled", default=True),
+            if_missed=doc.choice("if_missed", IF_MISSED) or "",
             permissions=tuple(doc.str_list("permissions")),
             knowledge=tuple(doc.str_list("knowledge")),
             channels=tuple(doc.str_list("channels")),
@@ -154,7 +162,7 @@ class AutomationSpec:
         make the screen unable to answer the one question a governed automation exists
         to answer — *what is this agent being told to do on a timer?*
         """
-        return {
+        out: dict[str, Any] = {
             "id": self.id,
             "title": self.title,
             "agent": self.agent,
@@ -167,6 +175,11 @@ class AutomationSpec:
             "reason": self.reason,
             "owner": self.owner,
         }
+        # Only when stated: this dictionary is what the digest covers, and automations
+        # declared before the field existed must keep theirs.
+        if self.if_missed:
+            out["if_missed"] = self.if_missed
+        return out
 
 
 def load_automations(

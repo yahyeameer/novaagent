@@ -14,11 +14,12 @@ import * as React from "react";
 import { CalendarClock, Loader2, Pause, Pencil, Play, Trash2 } from "lucide-react";
 
 import { GlassCard, GlassPanel, SectionHeader, StatusPill } from "@/components/glass";
-import { TextInput } from "@/components/form";
+import { Select, TextInput } from "@/components/form";
 import { post } from "@/lib/api";
 import { SaveResult, type SaveState, useEditable } from "@/lib/editing";
 import { usePanel } from "@/lib/hooks";
 import { absoluteIso, sinceIso } from "@/lib/state";
+import { IF_MISSED_OPTIONS } from "@/screens/types";
 
 type Execution = {
   execution_id?: string; status?: string; started_at?: string; finished_at?: string;
@@ -29,7 +30,7 @@ type Automation = {
   automation_id: string; name: string; agent_id: string;
   schedule_display: string; schedule_expression?: string; schedule_kind?: string;
   enabled: boolean; state: string; next_run_at?: string | null;
-  paused_reason?: string; executions?: Execution[];
+  paused_reason?: string; if_missed?: string; executions?: Execution[];
 };
 
 type Payload = {
@@ -184,6 +185,11 @@ export function ScheduleRow({
               : "not computed"
             : "held while paused"}
         </Row>
+        {automation.if_missed ? (
+          <Row label="If missed">
+            {automation.if_missed === "skip" ? "wait for the next time" : "run once, late"}
+          </Row>
+        ) : null}
         <Row label="Recorded executions">
           {runs.length ? String(runs.length) : "none recorded"}
         </Row>
@@ -193,11 +199,13 @@ export function ScheduleRow({
         <ul className="border-glass-border mt-2 space-y-1 border-t pt-2">
           {runs.slice(0, 5).map((run, i) => (
             <li key={run.execution_id ?? i} className="flex flex-wrap items-center gap-2 text-[11.5px]">
-              <StatusPill state={run.status === "failed" ? "blocked" : run.status === "running" ? "running" : "neutral"}>
+              <StatusPill state={run.status === "failed" ? "blocked" : run.status === "running" ? "running" : run.status === "missed" ? "waiting" : "neutral"}>
                 {run.status ?? "unknown"}
               </StatusPill>
               <span className="text-ink-faint">
-                {run.started_at ? sinceIso(run.started_at) : "no start recorded"}
+                {run.started_at
+                  ? sinceIso(run.started_at)
+                  : run.status === "missed" ? "nothing was running at the time" : "no start recorded"}
               </span>
               {run.error ? <span className="text-blocked">{run.error}</span> : null}
             </li>
@@ -234,19 +242,26 @@ export function ScheduleRow({
   );
 }
 
-/** Name and timing only. The objective is not editable: it passed the compiler on the way
+/** Name, timing and missed runs only. The objective is not editable: it passed the compiler on the way
  *  in, and a route that could rewrite it afterwards would make that a gate you walk through
  *  once and then step around. Changing what an automation does means declaring a new one. */
 function ScheduleEditor({
   automation, onDone,
 }: { automation: Automation; onDone: () => void }) {
   const server = React.useMemo(
-    () => ({ name: automation.name, schedule: automation.schedule_display }),
+    () => ({
+      name: automation.name, schedule: automation.schedule_display,
+      if_missed: automation.if_missed ?? "",
+    }),
     [automation],
   );
   const editor = useEditable(server, async (value) => {
+    // Only what changed: re-sending an untouched schedule would move its next run.
+    const updates = Object.fromEntries(
+      Object.entries(value).filter(([key, next]) => next !== server[key as keyof typeof server]),
+    );
     const result = await post(`/automations/${encodeURIComponent(automation.automation_id)}/decide`, {
-      action: "update", updates: value,
+      action: "update", updates,
     });
     onDone();
     return result;
@@ -264,6 +279,11 @@ function ScheduleEditor({
           id={`sch-when-${automation.automation_id}`} label="When" value={v.schedule} mono
           onChange={(schedule) => editor.edit((c) => ({ ...c, schedule }))}
           hint="Plain English or cron. The runtime's own parser validates it before anything is written."
+        />
+        <Select
+          id={`sch-missed-${automation.automation_id}`} label="If a run is missed" value={v.if_missed}
+          onChange={(if_missed) => editor.edit((c) => ({ ...c, if_missed }))}
+          options={IF_MISSED_OPTIONS}
         />
       </div>
       <div className="flex items-center gap-3">

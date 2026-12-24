@@ -12,13 +12,16 @@
  */
 
 import * as React from "react";
-import { ShieldCheck, SlidersHorizontal, User, Wrench } from "lucide-react";
+import { Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, User, Wrench } from "lucide-react";
 
 import { GlassPanel, SectionHeader } from "@/components/glass";
-import { ChipSelect, TextArea, TextInput, Toggle } from "@/components/form";
+import { ChipSelect, Select, TextArea, TextInput, Toggle } from "@/components/form";
 import { post } from "@/lib/api";
 import { SaveBar, useEditable } from "@/lib/editing";
 import { usePanel } from "@/lib/hooks";
+
+/** One model to try when the ones before it fail. No provider means "same as the main one". */
+type Backup = { provider?: string; model?: string; [key: string]: any };
 
 export type AgentConfig = {
   id: string;
@@ -33,6 +36,8 @@ export type AgentConfig = {
     delegation: Record<string, any>;
   };
   settable: string[];
+  inherited_backups?: Backup[];
+  delegation_refused?: string;
   choices: {
     permissions: string[];
     actions: string[];
@@ -82,7 +87,14 @@ export function AgentConfigPanel({
   };
 
   if (section === "identity") return <IdentitySection agentId={agentId} config={loaded.data} onSaved={done} />;
-  if (section === "model") return <ModelSection agentId={agentId} config={loaded.data} onSaved={done} />;
+  if (section === "model") {
+    return (
+      <div className="space-y-5">
+        <ModelSection agentId={agentId} config={loaded.data} onSaved={done} />
+        <ResumeSection agentId={agentId} config={loaded.data} onSaved={done} />
+      </div>
+    );
+  }
   return <CapabilitySection agentId={agentId} config={loaded.data} onSaved={done} />;
 }
 
@@ -200,10 +212,151 @@ function ModelSection({
           />
         ))}
       </div>
+      <BackupsField
+        agentId={agentId}
+        inherited={config.inherited_backups ?? []}
+        value={v.backups}
+        onChange={(backups) =>
+          editor.edit((c) => {
+            const out = { ...c };
+            if (backups) out.backups = backups;
+            else delete out.backups;
+            return out;
+          })
+        }
+      />
       <p className="text-ink-faint mt-4 text-[11.5px] leading-relaxed">
         A credential's value never passes through this screen. Set it in the agent's
         <span className="font-mono"> .env</span>, which NOVA does not write.
       </p>
+      <SaveBar
+        dirty={editor.dirty} busy={editor.busy} state={editor.state}
+        onSave={editor.submit} onDiscard={editor.discard}
+      />
+    </GlassPanel>
+  );
+}
+
+/** The ordered list of models to try when the main one fails.
+ *
+ *  Three states, because the declaration has three: not stated (inherit the deployment's),
+ *  a list, and an empty list (none, on purpose). Collapsing the last two would make it
+ *  impossible to turn an inherited backup off for one agent. */
+function BackupsField({
+  agentId, value, inherited, onChange,
+}: {
+  agentId: string; value?: Backup[]; inherited: Backup[];
+  onChange: (next: Backup[] | undefined) => void;
+}) {
+  const mode = value === undefined ? "inherit" : value.length ? "own" : "none";
+  const rows = value ?? [];
+  const name = (b: Backup) => (b.provider ? `${b.provider}: ${b.model}` : b.model);
+  const set = (i: number, key: "provider" | "model", next: string) =>
+    onChange(rows.map((row, at) => {
+      if (at !== i) return row;
+      const out = { ...row, [key]: next };
+      if (key === "provider" && !next.trim()) delete out.provider;
+      return out;
+    }));
+
+  return (
+    <div className="border-glass-border mt-5 space-y-3 border-t pt-4">
+      <Select
+        id={`backups-mode-${agentId}`} label="Backup models" value={mode}
+        onChange={(next) =>
+          onChange(next === "inherit" ? undefined : next === "none" ? [] : [{ model: "" }])
+        }
+        options={[
+          {
+            value: "inherit",
+            label: inherited.length
+              ? `Use the deployment's: ${inherited.map(name).join(", then ")}`
+              : "Use the deployment's (none set)",
+          },
+          { value: "own", label: "Choose for this agent" },
+          { value: "none", label: "No backup" },
+        ]}
+        hint="Tried in order when the main model is down, over its limit, or rejects the key. The agent returns to the main model by itself."
+      />
+      {rows.map((row, i) => (
+        <div key={i} className="flex items-end gap-2">
+          <div className="grid flex-1 gap-3 sm:grid-cols-2">
+            <TextInput
+              id={`backup-model-${i}-${agentId}`} label={`Backup ${i + 1}`} mono
+              value={String(row.model ?? "")} placeholder="vendor/model-name"
+              onChange={(next) => set(i, "model", next)}
+            />
+            <TextInput
+              id={`backup-provider-${i}-${agentId}`} label="Provider" mono
+              value={String(row.provider ?? "")} placeholder="same as the main model"
+              onChange={(next) => set(i, "provider", next)}
+            />
+          </div>
+          <button
+            type="button" aria-label={`Remove backup ${i + 1}`}
+            onClick={() => onChange(rows.filter((_, at) => at !== i))}
+            className="border-glass-border text-ink-muted hover:text-ink mb-0.5 rounded-lg border p-2"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
+      ))}
+      {rows.length > 0 && rows.length < 5 ? (
+        <button
+          type="button" onClick={() => onChange([...rows, { model: "" }])}
+          className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium"
+        >
+          <Plus className="size-3.5" /> Add another
+        </button>
+      ) : null}
+      {rows.some((row) => row.provider) ? (
+        <p className="text-waiting text-[11.5px] leading-relaxed">
+          A backup on another provider sends this agent's prompts there when the main one
+          fails. Leave it out if the customer's data must stay with the main provider.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/* ── Interrupted work ─────────────────────────────────────────────────────── */
+
+function ResumeSection({
+  agentId, config, onSaved,
+}: { agentId: string; config: AgentConfig; onSaved: () => void }) {
+  const server = React.useMemo(() => ({ ...(config.fields.limits ?? {}) }), [config]);
+  const editor = useSection<Record<string, any>>(agentId, server, "limits", onSaved);
+  const on = Boolean(editor.value?.delegation?.auto_resume);
+
+  return (
+    <GlassPanel className="p-5">
+      <SectionHeader
+        icon={RotateCcw} title="Interrupted work"
+        detail="What happens to a helper this agent started when a restart or a limit stops it."
+      />
+      <Toggle
+        id={`auto-resume-${agentId}`} label="Continue helpers automatically" checked={on}
+        onChange={(next) =>
+          editor.edit((c) => {
+            const delegation = { ...(c?.delegation ?? {}) };
+            if (next) delegation.auto_resume = true;
+            else {
+              delete delegation.auto_resume;
+              delete delegation.auto_resume_deadline_minutes;
+            }
+            const out = { ...c, delegation };
+            if (!Object.keys(delegation).length) delete (out as any).delegation;
+            return out;
+          })
+        }
+        hint="At most twice per helper. This spends tokens with nobody watching. It works for agents people chat with; scheduled board tasks are already restarted by the dispatcher."
+      />
+      {config.delegation_refused ? (
+        <p className="text-waiting mt-3 text-[11.5px] leading-relaxed">
+          This agent cannot start helpers yet, so there is nothing to continue:{" "}
+          {config.delegation_refused}. Allow that tool for it first.
+        </p>
+      ) : null}
       <SaveBar
         dirty={editor.dirty} busy={editor.busy} state={editor.state}
         onSave={editor.submit} onDiscard={editor.discard}

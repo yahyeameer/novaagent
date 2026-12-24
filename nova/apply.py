@@ -234,6 +234,9 @@ def _apply_bundle(
                 f"{spec.id}: cannot run yet — {missing} is not set. Add it to {location}; "
                 "NOVA never writes credentials, so that file is yours and survives apply"
             )
+        # Provider notes too: where a backup model sends prompts is a thing to learn while
+        # applying it, not only when somebody thinks to run the readiness report.
+        warnings.extend(f"{spec.id}: {note}" for note in report_row.get("warnings", ()))
 
     for result in results:
         warnings.extend(f"{result.agent_id}: {note}" for note in result.warnings)

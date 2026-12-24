@@ -21,7 +21,7 @@ transport cannot forget to.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional
 
 from nova import __version__
@@ -749,6 +749,18 @@ class ControlAPI:
                     "delegation": spec.delegation.to_dict(),
                 },
                 "settable": list(AGENT_FIELDS),
+                # What a blank backup list means for this agent, resolved by the same rule
+                # the runtime configuration is compiled with.
+                "delegation_refused": self._delegation_refused(spec),
+                "inherited_backups": [
+                    b.to_dict()
+                    for b in (
+                        self.bundle.deployment.provider.merged_with(
+                            replace(spec.model.deployment, backups=None)
+                        ).backups
+                        or ()
+                    )
+                ],
                 "choices": {
                     "permissions": sorted(policy.permissions) if policy else [],
                     "actions": sorted(policy.actions) if policy else [],
@@ -763,6 +775,14 @@ class ControlAPI:
                 },
             },
         )
+
+    def _delegation_refused(self, spec) -> str:
+        """Why policy stops this agent starting subagents, or empty when it does not."""
+        tool = self.runtime.delegation_tool
+        if not tool or not self.bundle.policy:
+            return ""
+        decision = decide(compile_policy(spec, self.bundle.policy).document, tool)
+        return decision.reason if decision.effect == "deny" else ""
 
     def agent_soul(self, agent_id: str) -> Response:
         """The agent's persona as declared, and where an edit will be written.

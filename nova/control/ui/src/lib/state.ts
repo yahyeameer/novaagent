@@ -129,7 +129,16 @@ export function initials(name: string): string {
 export function sinceIso(ts?: string | null): string {
   if (!ts) return "";
   const ms = Date.parse(ts);
-  return Number.isNaN(ms) ? "" : since(Math.floor(ms / 1000));
+  if (Number.isNaN(ms)) return "";
+  // A next run is in the future. Read as an age it says "just now", which is the opposite
+  // of what somebody checking a schedule needs to know.
+  const minutes = Math.round((ms - Date.now()) / 60_000);
+  if (minutes >= 1) {
+    if (minutes < 60) return `in ${minutes}m`;
+    if (minutes < 1440) return `in ${Math.round(minutes / 60)}h`;
+    return `in ${Math.round(minutes / 1440)}d`;
+  }
+  return since(Math.floor(ms / 1000));
 }
 
 /** The day an event falls on, for grouping a timeline. "Today" and "Yesterday" read

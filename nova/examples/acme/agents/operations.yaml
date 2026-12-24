@@ -31,3 +31,10 @@ limits:
   max_concurrent_tasks: 2
   max_task_runtime_seconds: 1800
   max_turns: 40
+  # Continue this agent's helpers by themselves after a restart or a usage limit, at most
+  # twice each. Off unless stated, because it spends tokens with nobody watching.
+  # The agent also needs `delegate_task` in tools.allow, or it can start no helpers:
+  #
+  # delegation:
+  #   auto_resume: true
+  #   auto_resume_deadline_minutes: 120
