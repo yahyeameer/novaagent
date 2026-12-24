@@ -2,24 +2,58 @@ import { CircleCheck } from "lucide-react";
 import { EmptyState, GlassCard } from "@/components/glass";
 import { PanelBody } from "@/components/panel";
 import { usePanel } from "@/lib/hooks";
-import { sinceIso } from "@/lib/state";
+import { absoluteIso, sinceIso } from "@/lib/state";
 import { DecideButtons } from "./comms-decide";
-import type { EmailRequest, Plan, Review } from "./comms-types";
+import type { CallRow, EmailRequest, MeetingRequest, Plan, Review } from "./comms-types";
 
-/** Everything a person must settle before a communication reaches a customer: call
- *  action plans (bound to a digest), extracted fields, and emails agents wrote. */
+/** Everything a person must settle before a communication reaches a customer: calls and
+ *  meetings agents asked for, call action plans (bound to a digest), extracted fields, and emails agents wrote. */
 export function ApprovalsTab({ nonce, changed }: { nonce: number; changed: () => void }) {
+  const calls = usePanel<{ calls: CallRow[] }>(
+    "/communications/calls?status=approval_required", 10000, nonce);
+  const meetings = usePanel<{ meetings: MeetingRequest[] }>("/communications/meetings", 10000, nonce);
   const plans = usePanel<{ plans: Plan[] }>("/communications/actions", 10000, nonce);
   const reviews = usePanel<{ reviews: Review[] }>("/communications/reviews", 10000, nonce);
   const emails = usePanel<{ emails: EmailRequest[] }>("/communications/emails", 10000, nonce);
-  const none = plans.state === "ok" && reviews.state === "ok" && emails.state === "ok"
+  const none = calls.state === "ok" && !calls.data.calls.length
+    && meetings.state === "ok" && !meetings.data.meetings.length && plans.state === "ok" && reviews.state === "ok" && emails.state === "ok"
     && !plans.data.plans.length && !reviews.data.reviews.length && !emails.data.emails.length;
   if (none) {
     return <EmptyState icon={CircleCheck} title="Nothing is waiting on a person"
-      detail="Plans, field reviews and agent emails that need a decision appear here, each bound to what you were shown." />;
+      detail="Calls, meetings, plans, field reviews and agent emails that need a decision appear here, each bound to what you were shown." />;
   }
   return (
     <div className="space-y-6">
+      <Section title="Calls">
+        <PanelBody state={calls}>
+          {(d) => d.calls.map((call) => (
+            <GlassCard key={call.call_id} className="space-y-2 p-4" interactive={false}>
+              <p className="text-ink text-[13px] font-medium">{call.agent} wants to call {call.contact_id}</p>
+              <p className="text-ink-faint text-[11.5px]">
+                {call.purpose}{call.reason ? ` · ${call.reason}` : ""} · {sinceIso(call.created_at)}
+              </p>
+              <DecideButtons path={`/communications/calls/${call.call_id}/decide`} onDone={changed}
+                body={(action) => ({ action })} approveLabel="Approve call" rejectLabel="Reject call" />
+            </GlassCard>
+          ))}
+        </PanelBody>
+      </Section>
+      <Section title="Meetings">
+        <PanelBody state={meetings}>
+          {(d) => d.meetings.map((m) => (
+            <GlassCard key={m.request_id} className="space-y-2 p-4" interactive={false}>
+              <p className="text-ink text-[13px] font-medium">
+                {absoluteIso(m.start)} · {m.duration_minutes} min
+              </p>
+              <p className="text-ink-faint text-[11.5px]">
+                {m.agent} → {m.to_addr} · {m.purpose} · {sinceIso(m.created_at)}
+              </p>
+              <DecideButtons path={`/communications/meetings/${m.request_id}/decide`} onDone={changed}
+                body={(action) => ({ action })} />
+            </GlassCard>
+          ))}
+        </PanelBody>
+      </Section>
       <Section title="Follow-up plans">
         <PanelBody state={plans}>
           {(d) => d.plans.map((plan) => (

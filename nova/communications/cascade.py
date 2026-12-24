@@ -25,13 +25,13 @@ import base64
 import json
 import logging
 import queue
-import re
 import threading
 import urllib.parse
 import uuid
 from abc import ABC, abstractmethod
 from typing import Callable, Mapping, Optional
 
+from nova.communications import phrases
 from nova.communications.contracts import (
     CallHooks,
     MediaChannel,
@@ -59,15 +59,6 @@ HISTORY_TURNS = 20
 
 #: Phrases that mean "do not call me again". Deliberately broad: a false positive costs one
 #: contact we stop calling, a false negative costs a complaint and possibly a fine.
-OPT_OUT = re.compile(
-    r"\b(stop calling|don'?t call|do not call|never call|remove me|take me off|unsubscribe|"
-    r"opt(?:ing)? out|no more calls)\b",
-    re.IGNORECASE,
-)
-
-GOODBYE_AFTER_OPT_OUT = "Understood. We won't call you again. Goodbye."
-SORRY = "Sorry, I'm having trouble on my end. Someone will follow up with you. Goodbye."
-
 SPEAKING_RULES = (
     "You are on a live phone call; the caller has already heard that you are an AI. "
     "Reply in one to three short spoken sentences, with no lists, markdown or symbols. "
@@ -288,7 +279,7 @@ class CascadedCall:
             utterance = self._utterances.get()
             if utterance is None or self._done.is_set():
                 return
-            if OPT_OUT.search(utterance):
+            if phrases.asks_not_to_be_called(utterance):
                 self._honour_opt_out(utterance)
                 return
             if not self._turn(utterance):
@@ -315,7 +306,7 @@ class CascadedCall:
             text = self._responder.reply(self._messages(utterance, opening))
         except ProviderError as exc:
             log.warning("cascaded reply failed: %s", exc)
-            self._say(SORRY)
+            self._say(phrases.sorry(self._request.language))
             self._end()
             return False
         if not opening:
@@ -338,7 +329,7 @@ class CascadedCall:
             self._hooks.said("caller", utterance)
         if self._hooks.opt_out is not None:
             self._hooks.opt_out(utterance)
-        self._say(GOODBYE_AFTER_OPT_OUT)
+        self._say(phrases.goodbye(self._request.language))
         self._end()
 
     def _end(self) -> None:

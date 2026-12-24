@@ -28,7 +28,7 @@ from nova.communications.providers import Kind, get_provider
 from nova.communications.spec_budget import BudgetSpec, parse_budget
 from nova.communications.spec_delegation import DelegationSpec, parse_delegation
 from nova.communications.spec_insights import InsightsSpec, parse_insights
-from nova.communications.spec_vendors import VendorSpec, parse_vendors
+from nova.communications.spec_vendors import VendorSpec, longest_call, parse_vendors
 from nova.communications.spec_meetings import MeetingsSpec, parse_meetings
 from nova.communications.spec_actions import (
     ActionsSpec,
@@ -446,6 +446,10 @@ def _profile(doc: Doc, index: int, spec_so_far: Mapping[str, Any]) -> CallingPro
         recording=recording,
         keep_transcript_days=doc.int_("keep_transcript_days", default=0, minimum=0, maximum=3650),
     )
+    longest, engine = longest_call(voice.ordered)
+    if profile.max_call_seconds > longest:
+        raise fail("max_call_seconds", f"must be {longest} or less while {engine!r} is one of "
+                                       "this agent's voices: the vendor ends longer sessions")
     doc.reject_unknown()
     return profile
 
@@ -519,7 +523,8 @@ def parse_communications(
     insights = parse_insights(doc.child("insights"), email_provider=email.provider)
     meetings = parse_meetings(doc.child("meetings"), allow_test=allow_test)
     vendors = parse_vendors(doc.child("telnyx"), doc.child("elevenlabs"), telephony=telephony,
-                            voice=voice, source=source)
+                            voice=voice, source=source, grok=doc.child("grok"),
+                            gemini=doc.child("gemini"))
     budget = parse_budget(doc.child("budget"), providers={
         *voice, *telephony, *((email.provider,) if email.provider else ())})
     purposes: dict[str, Purpose] = {}

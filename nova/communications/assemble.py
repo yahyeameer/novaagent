@@ -18,6 +18,8 @@ Variable                      Used for
 ``TELNYX_API_KEY``            Telnyx carrier (Call Control v2)
 ``TELNYX_PUBLIC_KEY``         verifies Telnyx's Ed25519-signed webhooks (base64)
 ``ELEVENLABS_API_KEY``        ElevenLabs Agents voice engine
+``XAI_API_KEY``               Grok Voice engine
+``GEMINI_API_KEY``            Gemini Live voice engine
 ``CALL_BRIDGE_SECRET``        signs the call token carried across the bridge (32+ chars)
 ``EXTRACTION_LLM_API_KEY``    reads finished calls into fields, at ``extraction.llm_base_url``
 ``RESEND_API_KEY``            Resend: sends follow-up emails
@@ -54,8 +56,10 @@ from nova.communications.extraction import extractor_from
 from nova.communications.gateway import CallGateway
 from nova.communications import ed25519
 from nova.communications.elevenlabs import DEFAULT_HOST, ElevenLabsVoice
+from nova.communications.gemini_live import GeminiLiveVoice
+from nova.communications.grok_live import GrokLiveVoice
 from nova.communications.openai_live import OpenAILiveVoice
-from nova.communications.spec_vendors import ELEVENLABS
+from nova.communications.spec_vendors import ELEVENLABS, GEMINI, GROK
 from nova.communications.telnyx import TelnyxTelephony
 from nova.communications.calcom import CalcomCalendar
 from nova.communications.resend import ResendEmail
@@ -74,6 +78,8 @@ REQUIRED_ENV: Mapping[str, tuple[str, ...]] = {
     "calcom": ("CALCOM_API_KEY", "CALCOM_WEBHOOK_SECRET"),
     "telnyx": ("TELNYX_API_KEY", "TELNYX_PUBLIC_KEY"),
     "elevenlabs-agents": ("ELEVENLABS_API_KEY",),
+    GROK: ("XAI_API_KEY",),
+    GEMINI: ("GEMINI_API_KEY",),
 }
 SECRET_ENV = "CALL_BRIDGE_SECRET"
 LINK_SECRET_ENV = "EMAIL_LINK_SECRET"
@@ -153,6 +159,12 @@ def build_gateway(
                 api_key=env["ELEVENLABS_API_KEY"], agent_id=spec.vendors.elevenlabs_agent_id,
                 host=spec.vendors.elevenlabs_host or DEFAULT_HOST,
                 media_url=base.replace("https://", "wss://", 1) + f"/media/{ELEVENLABS}")
+        for engine, build, model in ((GROK, GrokLiveVoice, spec.vendors.grok_model),
+                                     (GEMINI, GeminiLiveVoice, spec.vendors.gemini_model)):
+            if engine in spec.voice_providers and engine not in missing:
+                voices[engine] = build(
+                    api_key=env[REQUIRED_ENV[engine][0]], model=model,
+                    media_url=base.replace("https://", "wss://", 1) + f"/media/{engine}")
 
     answers = None
     if knowledge_index is not None and knowledge_grants:

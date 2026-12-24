@@ -24,6 +24,10 @@ export type EmailRequest = {
   request_id: string; agent: string; contact_id: string; purpose: string; to_addr: string;
   subject: string; body: string; digest: string; status: string; reason?: string; created_at: string;
 };
+export type MeetingRequest = {
+  request_id: string; agent: string; contact_id: string; purpose: string; to_addr: string;
+  start: string; duration_minutes: number; status: string; created_at: string;
+};
 export type HistoryEvent = {
   at: string; channel: string; id: string; status: string; agent: string; contact_id: string;
   what: string; reason?: string; approved_by?: string;
@@ -50,7 +54,9 @@ export type Insights = {
 
 const STATE: Record<string, State> = {
   completed: "neutral", done: "neutral", sent: "neutral", delivered: "neutral", approved: "neutral",
-  in_progress: "running", answered: "running", dialing: "running", ringing: "running",
+  // A call's live states are the CallStatus values in nova/communications/contracts.py.
+  initiated: "running", ringing: "running", answered: "running", session_connected: "running",
+  transferred: "running", in_progress: "running", booked: "neutral",
   running: "running", queued: "waiting", requested: "waiting", sending: "waiting",
   awaiting_approval: "waiting", approval_required: "waiting", pending: "waiting",
   needs_approval: "waiting", assigned: "waiting",

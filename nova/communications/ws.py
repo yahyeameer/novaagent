@@ -28,7 +28,12 @@ class _Channel(MediaChannel):
         self._connection = connection
 
     def send(self, message: str | bytes) -> None:
-        self._connection.send(message)
+        from websockets.exceptions import ConnectionClosed
+
+        try:
+            self._connection.send(message)
+        except ConnectionClosed as exc:
+            raise EOFError(str(exc)) from exc
 
     def recv(self, timeout: Optional[float] = None) -> str | bytes:
         from websockets.exceptions import ConnectionClosed
