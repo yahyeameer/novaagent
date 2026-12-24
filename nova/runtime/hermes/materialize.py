@@ -37,6 +37,7 @@ from nova.knowledge.sources import KnowledgeCatalog
 from nova.runtime.hermes import provider as _provider
 from nova.spec.deployment import ProviderSpec
 from nova.spec import AgentSpec, IdentitySpec
+from nova.spec.agent import DelegationLimits
 
 #: Filenames inside a profile that belong to the customer or the runtime. NOVA never
 #: creates, modifies or deletes these. Mirrors the runtime's own user-owned exclusions.
@@ -312,6 +313,36 @@ def extension_sections(
     return servers, plugins, problems
 
 
+def delegation_section(delegation: DelegationLimits) -> dict[str, Any]:
+    """The runtime's ``delegation`` block.
+
+    ``agent/subagents/config.py::_load_config`` reads it through ``load_config_readonly()``,
+    which follows HERMES_HOME and therefore the profile.
+    """
+    section: dict[str, Any] = {}
+    if delegation.max_concurrent_children is not None:
+        section["max_concurrent_children"] = delegation.max_concurrent_children
+    if delegation.max_depth is not None:
+        section["max_spawn_depth"] = delegation.max_depth
+    # Always written: the runtime's own default became "unlimited" in 1.0, and an agent
+    # whose spec says nothing about subagents must not gain an uncapped bill by upgrade.
+    section["max_iterations"] = (
+        DEFAULT_CHILD_TURNS if delegation.max_child_turns is None else delegation.max_child_turns
+    )
+    if delegation.child_timeout_seconds is not None:
+        section["child_timeout_seconds"] = delegation.child_timeout_seconds
+    if delegation.orchestrator_enabled is not None:
+        section["orchestrator_enabled"] = delegation.orchestrator_enabled
+    if delegation.auto_resume is not None:
+        # agent/subagents/auto_resume.py::enabled, ticked by the gateway serving this agent.
+        section["auto_resume"] = delegation.auto_resume
+    if delegation.auto_resume_deadline_minutes is not None:
+        section["auto_resume_deadline_minutes"] = (
+            delegation.auto_resume_deadline_minutes
+        )
+    return section
+
+
 def build_config(
     spec: AgentSpec,
     *,
@@ -398,31 +429,7 @@ def build_config(
     if agent_section:
         config["agent"] = agent_section
 
-    # agent/subagents/config.py::_load_config reads this block through
-    # load_config_readonly(), which follows HERMES_HOME and therefore the profile.
-    delegation = spec.limits.delegation
-    delegation_section: dict[str, Any] = {}
-    if delegation.max_concurrent_children is not None:
-        delegation_section["max_concurrent_children"] = delegation.max_concurrent_children
-    if delegation.max_depth is not None:
-        delegation_section["max_spawn_depth"] = delegation.max_depth
-    # Always written: the runtime's own default became "unlimited" in 1.0, and an agent
-    # whose spec says nothing about subagents must not gain an uncapped bill by upgrade.
-    delegation_section["max_iterations"] = (
-        DEFAULT_CHILD_TURNS if delegation.max_child_turns is None else delegation.max_child_turns
-    )
-    if delegation.child_timeout_seconds is not None:
-        delegation_section["child_timeout_seconds"] = delegation.child_timeout_seconds
-    if delegation.orchestrator_enabled is not None:
-        delegation_section["orchestrator_enabled"] = delegation.orchestrator_enabled
-    if delegation.auto_resume is not None:
-        # agent/subagents/auto_resume.py::enabled, ticked by the gateway serving this agent.
-        delegation_section["auto_resume"] = delegation.auto_resume
-    if delegation.auto_resume_deadline_minutes is not None:
-        delegation_section["auto_resume_deadline_minutes"] = (
-            delegation.auto_resume_deadline_minutes
-        )
-    config["delegation"] = delegation_section
+    config["delegation"] = delegation_section(spec.limits.delegation)
 
     # Tool DENIALS compile to the runtime's own unconditional deny list, which is
     # evaluated before any bypass mode. That is the strongest expression available
