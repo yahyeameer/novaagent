@@ -19,7 +19,9 @@ survives, and it writes 0600.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -49,6 +51,29 @@ def read_env_file(path: Path) -> dict[str, str]:
         if separator and name:
             names[name] = ""  # presence only; the value is not kept
     return names
+
+
+def env_value_digests(path: Path) -> dict[str, str]:
+    """SHA-256 of each variable's value, so "is this still what was written?" can be answered
+    without a function here that hands a value out. Reads back what :func:`_quote` writes, and
+    bare or single-quoted values as a person would type them."""
+    digests: dict[str, str] = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return digests
+    for line in lines:
+        body = line.strip().removeprefix("export ").lstrip()
+        name, separator, value = body.partition("=")
+        if not separator or not name.strip() or body.startswith("#"):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], value[1:-1])
+        elif len(value) >= 2 and value[0] == value[-1] == "'":
+            value = value[1:-1]
+        digests[name.strip()] = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return digests
 
 
 def _quote(value: str) -> str:

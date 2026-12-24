@@ -1,0 +1,11 @@
+NOVA for {{ .Values.tenant.id }} is starting.
+
+1. Wait for it:
+   kubectl -n {{ .Release.Namespace }} rollout status statefulset/{{ include "nova.name" . }} --timeout=5m
+
+2. Open the dashboard:
+   kubectl -n {{ .Release.Namespace }} port-forward statefulset/{{ include "nova.name" . }} 8787:8787
+   then http://localhost:8787
+
+3. Check that the agents can run:
+   kubectl -n {{ .Release.Namespace }} exec statefulset/{{ include "nova.name" . }} -- nova doctor /var/lib/nova/bundle

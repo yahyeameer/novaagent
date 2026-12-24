@@ -1,0 +1,39 @@
+# What stays out of the runtime image. BuildKit reads this instead of the root .dockerignore
+# when it builds Dockerfile.nova-runtime.
+.git
+.github
+.claude
+**/__pycache__
+**/*.py[cod]
+**/node_modules
+**/.venv
+**/venv
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+# Terraform inputs and state: a customer's own values live in these.
+deploy/aws
+deploy/kubernetes
+**/*.tfvars
+**/*.tfvars.json
+**/*.tfstate*
+bundles
+backups
+data
+# Not used by a headless server.
+apps
+web
+ui-tui
+website
+nova/control/ui
+tests
+tests-js
+evals
+docs
+contributors
+plugin-catalog
+nix
+assets

@@ -343,23 +343,28 @@ flowchart TB
 | **No AWS account is hard-coded anywhere** | The example bundle carries AWS's own documented placeholders. You supply yours at deploy time. |
 | **No permanent admin credentials required** | The system is not designed around holding root in a customer's account. |
 
+### Not on AWS?
+
+`deploy/install.sh` puts NOVA on any Linux server with Docker in one command, and
+`deploy/kubernetes/nova` is a Helm chart. Both run the same image as below:
+**[`deploy/README.md`](deploy/README.md)**.
+
 ### The steps
 
 ```bash
-# 1. Build the image. The tag names one commit and one tree state.
-deploy/docker/build.sh
-#    → nova-control-plane:0.1.0-g<commit>
+# 1. Build the image: the dashboard and the agent worker. The tag names one commit.
+IMAGE_NAME=nova-runtime deploy/docker/build.sh
+#    → nova-runtime:0.1.0-g<commit>
 
-# 2. Prove it locally before anything reaches AWS. 49 checks: two tenants side by
-#    side, cross-tenant reads, RBAC, CSRF, audit, restart recovery, secret scanning.
-deploy/docker/validate-local.sh nova-control-plane:0.1.0-g<commit>
+# 2. Try it on this machine before anything reaches AWS.
+deploy/install.sh --tenant trial --port 8799 --image nova-runtime:0.1.0-g<commit>
 
 # 3. Push to the client's registry and pin the DIGEST, not a moving tag.
-docker tag  nova-control-plane:0.1.0-g<commit> <acct>.dkr.ecr.<region>.amazonaws.com/nova:0.1.0-g<commit>
+docker tag  nova-runtime:0.1.0-g<commit> <acct>.dkr.ecr.<region>.amazonaws.com/nova:0.1.0-g<commit>
 docker push <acct>.dkr.ecr.<region>.amazonaws.com/nova:0.1.0-g<commit>
 
 # 4. Render the Terraform variables from the tenant's own declaration.
-python -m nova deploy render nova/examples/acme --out deploy/aws/terraform.tfvars
+python -m nova deploy render bundles/acme    # writes deploy/aws/nova.auto.tfvars.json
 
 # 5. Apply.
 cd deploy/aws && terraform init && terraform plan && terraform apply
@@ -369,8 +374,8 @@ cd deploy/aws && terraform init && terraform plan && terraform apply
 
 Four things live outside the image and are the operator's, deliberately:
 
-1. **The tenant bundle** must be placed on the state volume — the image ships no customer
-   configuration and refuses to serve without one.
+1. **The tenant bundle.** The first start writes a small starter one with a single agent.
+   Replace it on the state volume with the client's own.
 2. **The principals file** must be written at `/var/lib/nova/home/control-principals.yaml`.
    `nova token new` prints the entry; it does not write the file.
 3. **Model credentials** go in each agent's `.env`. `nova apply` reports honestly that an

@@ -101,8 +101,9 @@ is a documented limit, not an oversight — see `docs/platform/ARCHITECTURE_BOUN
 **Bring your own network.** No VPC is created. A customer with a landing zone should not be
 handed a second one.
 
-**Bring your own image.** This module grants the instance permission to pull the image and
-does not build it. Building and pushing is a separate, deliberate step.
+**Bring your own image.** Use `nova-runtime`, built with
+`IMAGE_NAME=nova-runtime deploy/docker/build.sh`; `nova-control-plane` cannot run agents. This
+module grants the instance permission to pull the image and does not build it. Building and pushing is a separate, deliberate step.
 
 **`prevent_destroy` on the state volume.** It holds the audit log. Removing that lifecycle
 block to let a `terraform destroy` through is a decision someone should have to make on
@@ -118,7 +119,14 @@ Verified, offline, against the real AWS provider:
   policy contains no customer-data permissions, the integration trust policy names only the
   runtime role plus the external id, and the boundary denies `iam:*`.
 
-**Not verified:** this has never been applied to a real AWS account. `aws_instance` and the
-Session Manager policy attachment were not exercised (the mock has neither a real AMI nor the
-AWS-managed policy catalogue), and `user_data.sh.tftpl` has never run on a booting host.
-Treat the first real deployment as a first real deployment.
+- The rendered boot script ran in an Amazon Linux 2023 container with a disk that appeared
+  late: it formatted the blank disk, and a second boot kept the data.
+- The image it starts ran an agent task and a schedule against a stand-in Bedrock, signed in
+  through a stand-in for the instance role.
+
+**Not verified:** a real AWS account and a real Bedrock model. Treat the first real deployment
+as a first real deployment.
+
+**Updating an older stack.** A change to the boot script or `image_uri` replaces the instance. The
+state volume is kept (`prevent_destroy`) and attached to the new one; expect a few minutes
+offline. Take a backup first and read the plan.

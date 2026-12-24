@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Build the NOVA control-plane image with an immutable tag.
+# Build a NOVA image with an immutable tag.
+#
+# Two images, chosen by IMAGE_NAME:
+#   nova-control-plane   the dashboard alone (Dockerfile.nova), the default
+#   nova-runtime         the dashboard and the agent worker (Dockerfile.nova-runtime): what
+#                        deploy/install.sh, deploy/kubernetes and deploy/aws run
 #
 # "Immutable" here means the tag names one commit and one tree state, so a tag can never
 # be moved to different content later:
@@ -15,7 +20,7 @@
 #
 # Usage:
 #   deploy/docker/build.sh                 # build and tag
-#   IMAGE_NAME=nova-control-plane deploy/docker/build.sh
+#   IMAGE_NAME=nova-runtime deploy/docker/build.sh
 #   deploy/docker/build.sh --print-tag     # just print the tag it would use
 
 set -euo pipefail
@@ -25,7 +30,11 @@ cd "$repo_root"
 
 IMAGE_NAME="${IMAGE_NAME:-nova-control-plane}"
 
-version="$(python3 -c 'import re,pathlib; print(re.search(r"__version__ = \"([^\"]+)\"", pathlib.Path("nova/__init__.py").read_text()).group(1))')"
+version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' nova/__init__.py)"
+git rev-parse HEAD >/dev/null 2>&1 || {
+    echo "this needs a git checkout: the tag names the commit. Use 'git clone', not a zip download" >&2
+    exit 1
+}
 sha="$(git rev-parse --short=12 HEAD)"
 tag="${version}-g${sha}"
 
@@ -38,6 +47,18 @@ tag="${version}-g${sha}"
 image_paths=(nova hermes_cli cron agent tools gateway plugins providers *.py
              deploy/docker/Dockerfile.nova deploy/docker/entrypoint.sh
              deploy/docker/healthcheck.py deploy/docker/build.sh .dockerignore)
+dockerfile=deploy/docker/Dockerfile.nova
+python_base=python:3.12-slim-bookworm
+if [ "${IMAGE_NAME##*/}" = nova-runtime ]; then
+    dockerfile=deploy/docker/Dockerfile.nova-runtime
+    python_base=python:3.14-slim-trixie
+    # Copies the whole tree but for what its .dockerignore names. The large parts of that list
+    # are repeated here; missing one would only change a tag more often than needed.
+    image_paths=(. ':!apps' ':!web' ':!ui-tui' ':!website' ':!tests' ':!tests-js' ':!evals'
+                 ':!docs' ':!contributors' ':!plugin-catalog' ':!nix' ':!assets' ':!.github'
+                 ':!.claude' ':!deploy/aws' ':!deploy/kubernetes' ':!nova/control/ui'
+                 ':!bundles' ':!backups' ':!data')
+fi
 
 # Modified tracked files contribute their diff; untracked files contribute their path and
 # a hash of their contents. Listing untracked paths alone was not enough — editing an
@@ -70,11 +91,16 @@ if [ -n "${NOVA_BUILD_CA:-}" ]; then
     echo "using build-time CA ${NOVA_BUILD_CA} (mounted, not copied)"
 fi
 
+# A proxy that listens on this machine's own loopback also needs the host's network.
+if [ -n "${NOVA_BUILD_NETWORK:-}" ]; then secret_args+=(--network "$NOVA_BUILD_NETWORK"); fi
+if [ -n "${HTTPS_PROXY:-}" ]; then secret_args+=(--build-arg HTTPS_PROXY); fi
+
 echo "building ${IMAGE_NAME}:${tag}"
 DOCKER_BUILDKIT=1 docker build \
-    "${secret_args[@]}" \
-    --file deploy/docker/Dockerfile.nova \
-    --build-arg "PYTHON_BASE=${PYTHON_BASE:-python:3.12-slim-bookworm}" \
+    "${secret_args[@]+"${secret_args[@]}"}" \
+    --file "$dockerfile" \
+    --build-arg "PYTHON_BASE=${PYTHON_BASE:-$python_base}" \
+    --build-arg "NOVA_REVISION=$(git rev-parse HEAD)" \
     --tag "${IMAGE_NAME}:${tag}" \
     --label "org.opencontainers.image.version=${version}" \
     --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \

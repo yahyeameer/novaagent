@@ -25,6 +25,7 @@ import contextlib
 import logging
 import os
 import ssl
+import sys
 import threading
 import weakref
 from pathlib import Path
@@ -52,6 +53,12 @@ def install_truststore() -> bool:
         import truststore
 
         truststore.inject_into_ssl()
+        # botocore keeps its own reference to SSLContext, like urllib3, whose copy truststore
+        # replaces. Imported before this line (an agent worker does that), it kept the original
+        # class, and its first request (an EC2 or EKS role lookup) died in a RecursionError.
+        botocore_http = sys.modules.get("botocore.httpsession")
+        if botocore_http is not None:
+            setattr(botocore_http, "SSLContext", truststore.SSLContext)  # noqa: B010 — a ModuleType has no such attribute to the type checker
         _memoize_openssl_bundle_reload()
         _installed = True
         logger.debug("TLS trust: platform store (truststore)")

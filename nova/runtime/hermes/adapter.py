@@ -390,6 +390,7 @@ class HermesRuntime(AgentRuntime):
                 "sandbox.code_interpreter_id and apply again"
             )]
         report["warnings"] = warnings
+        report["backup_required"] = list(backups.required)
         report["provider"] = resolved.to_dict()
         return report
 

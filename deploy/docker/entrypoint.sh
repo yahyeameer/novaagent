@@ -23,11 +23,25 @@
 #   NOVA_TLS_KEY           <unset>
 #   NOVA_BEHIND_TLS_PROXY  <unset>                any non-empty value sets the flag
 #   NOVA_APPLY_ON_START    <unset>                any non-empty value runs `nova apply` first
+#
+# First start only. With no bundle on the volume and NOVA_TENANT_ID set, a small starter
+# bundle is written (`nova init`). An existing bundle is never touched:
+#   NOVA_TENANT_ID         <unset>                short id, e.g. acme
+#   NOVA_TENANT_NAME       <unset>                the company's name
+#   NOVA_PROVIDER          <unset>                bedrock, anthropic, openrouter, ...
+#   NOVA_MODEL             <unset>                the provider's id for the model
+#   NOVA_REGION            $AWS_REGION            Bedrock only
+#   NOVA_ENDPOINT          <unset>                your own OpenAI-compatible server
+#   NOVA_API_KEY_ENV       <unset>                NAME of the variable holding its key
+#
 #   NOVA_LOG_LEVEL         <unset>                read by nova itself
 #   NOVA_LOG_FORMAT        json                   read by nova itself
 #
-# Arguments: `serve` (the image's CMD), `apply`, `plan`, `validate`, or `--` followed by
-# a raw `python -m nova` invocation for debugging over SSM.
+# Arguments:
+#   up       apply the bundle, then run the dashboard and the agent worker (runtime image)
+#   serve    the dashboard alone (control-plane image)
+#   apply, plan, validate
+#   --       followed by any `nova` command, for debugging
 
 set -eu
 
@@ -54,6 +68,22 @@ ensure_state() {
     [ -w "$NOVA_HOME" ] || die "$NOVA_HOME is not writable by uid $(id -u). The state volume must be owned by the container user."
 }
 
+seed_bundle() {
+    [ -n "${NOVA_TENANT_ID:-}" ] || return 0
+    # An empty directory counts as none: that is what a fresh volume or bind mount looks like.
+    [ -z "$(ls -A "$NOVA_BUNDLE" 2>/dev/null)" ] || return 0
+    region="${NOVA_REGION:-${AWS_REGION:-}}"
+    log "no bundle at $NOVA_BUNDLE; writing a starter one for tenant $NOVA_TENANT_ID"
+    set -- "$NOVA_BUNDLE" --tenant "$NOVA_TENANT_ID"
+    [ -n "${NOVA_TENANT_NAME:-}" ] && set -- "$@" --name "$NOVA_TENANT_NAME"
+    [ -n "${NOVA_PROVIDER:-}" ] && set -- "$@" --provider "$NOVA_PROVIDER"
+    [ -n "${NOVA_MODEL:-}" ] && set -- "$@" --model "$NOVA_MODEL"
+    [ -n "$region" ] && set -- "$@" --region "$region"
+    [ -n "${NOVA_ENDPOINT:-}" ] && set -- "$@" --endpoint "$NOVA_ENDPOINT"
+    [ -n "${NOVA_API_KEY_ENV:-}" ] && set -- "$@" --api-key-env "$NOVA_API_KEY_ENV"
+    python -m nova init "$@" >&2 || die "could not write the starter bundle"
+}
+
 require_bundle() {
     [ -d "$NOVA_BUNDLE" ] || die "no tenant bundle at $NOVA_BUNDLE. Place the tenant's declarations on the state volume, or set NOVA_BUNDLE. This image ships no tenant configuration."
     [ -f "$NOVA_BUNDLE/organization.yaml" ] || die "$NOVA_BUNDLE has no organization.yaml, so it is not a tenant bundle."
@@ -74,6 +104,23 @@ command="${1:-serve}"
 [ $# -gt 0 ] && shift
 
 case "$command" in
+    up)
+        ensure_state
+        seed_bundle
+        require_bundle
+        # Every start, so an edited bundle takes effect with a restart. `nova apply` changes
+        # only what differs.
+        log "applying $NOVA_BUNDLE"
+        python -m nova apply "$NOVA_BUNDLE" >&2 || die "the bundle could not be applied; the message above names the file and field"
+        # Keys passed to the container reach the agents that declare them, and no others.
+        python -m nova credentials "$NOVA_BUNDLE" >&2 || die "could not hand the container's keys to the agents"
+        log "starting the dashboard on $NOVA_BIND_HOST:$NOVA_BIND_PORT and the agent worker"
+        OLDIFS=$IFS; IFS='
+'
+        set -- $(serve_flags)
+        IFS=$OLDIFS
+        exec nova-supervise -- python -m nova serve "$NOVA_BUNDLE" "$@" -- hermes gateway run
+        ;;
     serve)
         ensure_state
         require_bundle
@@ -102,6 +149,6 @@ case "$command" in
         exec python -m nova "$@"
         ;;
     *)
-        die "unknown command '$command'. Expected: serve, apply, plan, validate, or -- followed by nova arguments."
+        die "unknown command '$command'. Expected: up, serve, apply, plan, validate, or -- followed by nova arguments."
         ;;
 esac
