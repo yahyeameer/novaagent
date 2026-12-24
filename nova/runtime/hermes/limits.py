@@ -29,14 +29,14 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
         enforcement=HARD_PREEMPTIVE,
         summary="Caps model iterations for one agent run. The strongest bound available.",
         compiles_to="agent.max_turns",
-        verified_at="cli.py:_init_turn_limits -> conversation_loop.py:1514 loop condition",
+        verified_at="agent/iteration_budget.py loop condition; confirmed in a live worker on 1.0.8",
     ),
     LimitFact(
         key="max_concurrent_tasks",
         enforcement=HARD_PREEMPTIVE,
         summary="Caps how many tasks this agent runs at once.",
         compiles_to="kanban.max_in_progress_per_profile",
-        verified_at="gateway/kanban_watchers_dispatcher.py:116",
+        verified_at="hermes_cli/kanban_db_dispatch.py:resolve_dispatch_caps",
     ),
     LimitFact(
         key="max_tool_calls_per_run",
@@ -53,35 +53,35 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
         enforcement=HARD_PREEMPTIVE,
         summary="Caps parallel subagents. Each child consumes tokens independently.",
         compiles_to="delegation.max_concurrent_children",
-        verified_at="tools/delegate_tool.py:469",
+        verified_at="agent/subagents/config.py:_get_max_concurrent_children",
     ),
     LimitFact(
         key="delegation.max_depth",
         enforcement=HARD_PREEMPTIVE,
         summary="Caps delegation tree depth. Each level multiplies cost.",
         compiles_to="delegation.max_spawn_depth",
-        verified_at="tools/delegate_tool.py:188",
+        verified_at="agent/subagents/config.py:_get_max_spawn_depth",
     ),
     LimitFact(
         key="delegation.max_child_turns",
         enforcement=HARD_PREEMPTIVE,
         summary="Caps model iterations per subagent.",
         compiles_to="delegation.max_iterations",
-        verified_at="tools/delegate_tool.py:451",
+        verified_at="agent/subagents/config.py:_get_max_iterations",
     ),
     LimitFact(
         key="delegation.child_timeout_seconds",
         enforcement=HARD_PREEMPTIVE,
         summary="Wall-clock cap per subagent. Floor of 30s; 0 disables.",
         compiles_to="delegation.child_timeout_seconds",
-        verified_at="tools/delegate_tool_config.py:_get_child_timeout",
+        verified_at="agent/subagents/config.py:_get_child_timeout",
     ),
     LimitFact(
         key="delegation.orchestrator_enabled",
         enforcement=HARD_PREEMPTIVE,
         summary="When false, every subagent is a leaf and cannot spawn further children.",
         compiles_to="delegation.orchestrator_enabled",
-        verified_at="tools/delegate_tool.py:189",
+        verified_at="agent/subagents/config.py:_get_orchestrator_enabled",
     ),
     LimitFact(
         key="soft_wrapup_after_seconds",
@@ -91,7 +91,7 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
             "and nothing terminates if the agent keeps going."
         ),
         compiles_to="agent.run_budget_seconds",
-        verified_at="agent/conversation_loop.py:119 _maybe_inject_run_budget_wrapup",
+        verified_at="agent/conversation_loop.py:_maybe_inject_run_budget_wrapup",
     ),
     # Both of these were RECORDED_ONLY on the grounds that NOVA "does not create tasks".
     # Phase 5 made it create them, so the grounds stopped being true and the classification
@@ -119,7 +119,7 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
             "failure and blocks the task rather than respawning forever."
         ),
         compiles_to="tasks.max_retries (on submitted work)",
-        verified_at="hermes_cli/kanban_db.py DEFAULT_FAILURE_LIMIT / tasks.max_retries",
+        verified_at="hermes_cli/kanban_constants.py DEFAULT_FAILURE_LIMIT / tasks.max_retries",
     ),
     LimitFact(
         key="tokens",
@@ -139,7 +139,7 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
             "an invoice — reconcile against the provider's billing."
         ),
         compiles_to="",
-        verified_at="hermes_state_schema.py:68 session_model_usage",
+        verified_at="persistence/sqlite/_schema.py session_model_usage",
     ),
 )
 

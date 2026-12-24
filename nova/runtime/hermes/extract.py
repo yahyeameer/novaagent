@@ -33,7 +33,7 @@ def extract(path: Path) -> ExtractedDocument:
 
     try:
         # Lazy by design — see the module docstring.
-        from tools.read_extract import ExtractionError, extract_document_bytes
+        from tools.builtin.files.extract import ExtractionError, extract_document_bytes
     except ImportError:
         result = _native(path)
         if result.extracted:

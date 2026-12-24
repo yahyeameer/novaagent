@@ -225,7 +225,7 @@ def test_a_document_cannot_close_the_trust_boundary_early(deployment, tmp_path):
 
 def test_injection_patterns_are_flagged_but_the_document_is_not_dropped(deployment):
     """A security handbook explaining prompt injection is a legitimate document."""
-    pytest.importorskip("tools.threat_patterns")
+    pytest.importorskip("approval.threat_patterns")
 
     home, _bundle, _ = deployment
     module = load_installed(home, "customer-support")

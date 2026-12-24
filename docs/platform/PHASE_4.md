@@ -97,7 +97,7 @@ an exemption:
 - `AgentRuntime.extract_text()` — defaults to UTF-8 text, so a runtime with no extractor
   still ingests plain text and markdown.
 - `nova/runtime/hermes/extract.py` — a **lazy, function-level** import of
-  `tools.read_extract`. Inside that function the runtime is, by definition, installed.
+  `tools.builtin.files.extract`. Inside that function the runtime is, by definition, installed.
 
 `tests/platform/test_boundaries.py` now enforces exactly that distinction:
 

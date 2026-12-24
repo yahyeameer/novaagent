@@ -75,7 +75,7 @@ worthwhile; importing it is not.
 
 ## 2. Documents
 
-**`tools/read_extract.py` is the single best reuse candidate in this audit.**
+**`tools/builtin/files/extract.py` is the single best reuse candidate in this audit.**
 
 A clean module with a real `__all__` — `EXTRACTABLE_EXTENSIONS`, `ExtractionError`,
 `extract_document_bytes` — and no coupling to the tool that calls it.
@@ -193,7 +193,7 @@ NOVA should keep skills for procedure and not force reference documents through 
 
 | Asset | Why |
 |---|---|
-| `tools/read_extract.py` | Weeks of format handling, already a core dependency, typed errors |
+| `tools/builtin/files/extract.py` | Weeks of format handling, already a core dependency, typed errors |
 | `native/fts5_cjk` tokenizer | Real multilingual recall; degrades gracefully when absent |
 | The plugin `provides_tools` seam | Agent-callable tools, per-agent, zero core patches |
 | Per-profile `mcp.json` | Connect to knowledge in place rather than copying it |
@@ -221,7 +221,7 @@ before.
 
 ## 7. The one boundary that is not yet proven
 
-NOVA's ingester needs `tools/read_extract.py`, and **`nova/**` may not import a runtime
+NOVA's ingester needs `tools/builtin/files/extract.py`, and **`nova/**` may not import a runtime
 module** — a rule enforced by `tests/platform/test_boundaries.py`.
 
 Three ways to resolve it, honestly stated:

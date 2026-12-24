@@ -141,6 +141,27 @@ def test_only_an_adapter_may_import_the_runtime_lazily():
     assert not offenders, "\n".join(offenders)
 
 
+def test_every_runtime_module_the_adapter_names_still_exists():
+    """The adapter imports the runtime lazily and often treats ImportError as "unavailable".
+
+    So a module upstream moves does not break anything loudly: document extraction or the
+    threat scan simply stops happening. Resolved against the tree rather than by importing,
+    because the runtime also serves moved modules under their old names for a while.
+    """
+    missing = []
+    for path in nova_python_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.ImportFrom) and node.module and node.level == 0):
+                continue
+            parts = node.module.split(".")
+            if parts[0] == "nova" or not (ROOT / parts[0]).is_dir():
+                continue
+            target = ROOT.joinpath(*parts)
+            if not (target.with_suffix(".py").is_file() or (target / "__init__.py").is_file()):
+                missing.append(f"{path.relative_to(ROOT)}:{node.lineno} {node.module}")
+    assert not missing
+
+
 def test_the_adapter_packages_still_import_without_their_runtime():
     """The proof that the lazy import stays lazy. Costs one subprocess, catches a real bug."""
     probe = (

@@ -32,7 +32,7 @@ which turns out to be exactly the right ownership line rather than an accident.
 Proven:
 
 ```
-dotenv files loaded: ['/tmp/probe/profiles/p1/.env']
+dotenv files loaded: ['$SCRATCH/probe/profiles/p1/.env']
 NOVA_PROBE_SECRET in env: from-profile-dotenv
 ```
 

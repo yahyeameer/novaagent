@@ -76,7 +76,7 @@ class FakeS3:
 def _etag(body: bytes) -> str:
     import hashlib
 
-    return hashlib.md5(body).hexdigest()
+    return hashlib.md5(body, usedforsecurity=False).hexdigest()
 
 
 @pytest.fixture

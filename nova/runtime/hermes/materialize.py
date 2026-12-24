@@ -62,6 +62,9 @@ NEVER_WRITE: frozenset[str] = frozenset(
 PROVENANCE_FILENAME = "nova-agent.json"
 PROVENANCE_VERSION = 1
 
+#: Model iterations a subagent may take when the spec declares no ``max_child_turns``.
+DEFAULT_CHILD_TURNS = 250
+
 #: The plugin's own manifest, shipped beside this module.
 PLUGIN_MANIFEST = Path(__file__).parent / "plugin_manifest.yaml"
 #: The hook entry point, copied verbatim into each agent's plugin directory.
@@ -338,8 +341,10 @@ def build_config(
         if granted_plugins.get("disabled"):
             merged["disabled"] = list(granted_plugins["disabled"])
         section = merged
-    if section:
-        config["plugins"] = section
+    # The runtime otherwise downloads its catalogue's default plugins into every home at
+    # gateway start and enables them. An agent runs what its spec grants, and a customer's
+    # agent does not acquire third-party code because the upstream catalogue changed.
+    config["plugins"] = {**section, "install_defaults": False}
     if servers:
         config["mcp_servers"] = servers
 
@@ -377,7 +382,7 @@ def build_config(
     # docs/platform/BUDGET_ENFORCEMENT_AUDIT.md and nova/policy/limits.py.
     agent_section: dict[str, Any] = {}
     if spec.limits.max_turns is not None:
-        # cli.py::_init_turn_limits -> conversation_loop.py:1514 loop condition.
+        # agent/iteration_budget.py: the loop condition of every agent run.
         agent_section["max_turns"] = spec.limits.max_turns
     if spec.limits.soft_wrapup_after_seconds is not None:
         # SOFT: conversation_loop.py:119 injects a wrap-up message. Nothing terminates.
@@ -387,7 +392,7 @@ def build_config(
     if agent_section:
         config["agent"] = agent_section
 
-    # tools/delegate_tool_config.py::_load_config reads this block through
+    # agent/subagents/config.py::_load_config reads this block through
     # load_config_readonly(), which follows HERMES_HOME and therefore the profile.
     delegation = spec.limits.delegation
     delegation_section: dict[str, Any] = {}
@@ -395,14 +400,16 @@ def build_config(
         delegation_section["max_concurrent_children"] = delegation.max_concurrent_children
     if delegation.max_depth is not None:
         delegation_section["max_spawn_depth"] = delegation.max_depth
-    if delegation.max_child_turns is not None:
-        delegation_section["max_iterations"] = delegation.max_child_turns
+    # Always written: the runtime's own default became "unlimited" in 1.0, and an agent
+    # whose spec says nothing about subagents must not gain an uncapped bill by upgrade.
+    delegation_section["max_iterations"] = (
+        DEFAULT_CHILD_TURNS if delegation.max_child_turns is None else delegation.max_child_turns
+    )
     if delegation.child_timeout_seconds is not None:
         delegation_section["child_timeout_seconds"] = delegation.child_timeout_seconds
     if delegation.orchestrator_enabled is not None:
         delegation_section["orchestrator_enabled"] = delegation.orchestrator_enabled
-    if delegation_section:
-        config["delegation"] = delegation_section
+    config["delegation"] = delegation_section
 
     # Tool DENIALS compile to the runtime's own unconditional deny list, which is
     # evaluated before any bypass mode. That is the strongest expression available

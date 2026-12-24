@@ -13,7 +13,7 @@ runtime, and a stub returns whatever the stub was written to return.
 ## Setup
 
 ```bash
-export HERMES_HOME=/tmp/live8 NOVA_HOME=/tmp/live8
+export HERMES_HOME=$SCRATCH/live8 NOVA_HOME=$SCRATCH/live8
 python -m nova apply nova/examples/acme
 python -m nova objective submit nova/examples/acme quarterly-refund-audit
 python -m nova serve nova/examples/acme --port 8893

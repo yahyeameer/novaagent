@@ -584,7 +584,7 @@ class HermesRuntime(AgentRuntime):
         that no longer exists.
         """
         try:
-            import toolsets as _toolsets
+            from tools import toolsets as _toolsets
         except Exception:  # pragma: no cover — runtime not importable
             return ()
         rows = []

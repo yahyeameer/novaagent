@@ -6,9 +6,9 @@
 # reads state through. Keeping them apart keeps the upstream image untouched.
 #
 # **Deliberately small.** NOVA depends on the standard library and PyYAML, and the Hermes
-# modules it reaches for — `hermes_cli.kanban_db`, `cron.jobs` — import on that alone.
-# Verified, not assumed: the full control plane was exercised against an environment
-# containing only Python and PyYAML before this file was written. Installing the runtime's
+# modules it reaches for — `hermes_cli.kanban_db`, `cron.jobs` — need only ruamel.yaml and
+# croniter besides. Verified, not assumed: the full control plane was exercised against an
+# environment containing only Python and the three packages below. Installing the runtime's
 # full dependency set would add hundreds of megabytes of model SDKs that a control plane
 # never calls.
 #
@@ -59,7 +59,10 @@ ENV PYTHONUNBUFFERED=1 \
 # `_install_shutdown_handlers`) — verified here, not assumed: without it `docker stop` sat
 # out the full grace period and exited 137.
 
-# Two pinned dependencies, both matching pyproject.toml.
+# Three pinned dependencies, all matching pyproject.toml.
+#
+# ruamel.yaml is the runtime's YAML parser: every `hermes_cli` module NOVA reads state
+# through imports it at load, so without it the control plane starts and can read nothing.
 #
 # PyYAML is NOVA's only non-stdlib dependency. croniter is the runtime's: `cron.jobs`
 # imports it lazily and refuses weekday/time schedules ("every monday 9am") without it.
@@ -73,7 +76,7 @@ ENV PYTHONUNBUFFERED=1 \
 # never ships in the image. Omitted on a normal build, and then pip uses its own bundle.
 RUN --mount=type=secret,id=proxy_ca \
     if [ -s /run/secrets/proxy_ca ]; then export PIP_CERT=/run/secrets/proxy_ca; fi; \
-    pip install --no-cache-dir "PyYAML==6.0.2" "croniter==6.0.0"
+    pip install --no-cache-dir "PyYAML==6.0.3" "ruamel.yaml==0.18.16" "croniter==6.2.4"
 
 WORKDIR /opt/nova
 
@@ -88,6 +91,15 @@ COPY tools/ /opt/nova/tools/
 COPY gateway/ /opt/nova/gateway/
 COPY plugins/ /opt/nova/plugins/
 COPY providers/ /opt/nova/providers/
+# Packages Hermes 1.0 split out of the ones above, which import them at load.
+# tests/platform/test_image_contents.py fails when an upstream sync adds another.
+COPY approval/ /opt/nova/approval/
+COPY hermes_agent/ /opt/nova/hermes_agent/
+COPY hermes_platform/ /opt/nova/hermes_platform/
+COPY persistence/ /opt/nova/persistence/
+COPY pm/ /opt/nova/pm/
+COPY session_rules/ /opt/nova/session_rules/
+COPY utils/ /opt/nova/utils/
 # The runtime's top-level modules. Enumerating the handful the control plane appears to
 # need was a mistake the first time — `hermes_state` imports `hermes_state_errors`, which
 # imports further siblings — and a partially-copied module root fails at runtime, not at
