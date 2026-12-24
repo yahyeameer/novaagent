@@ -310,7 +310,7 @@ def _backup(args) -> int:
     home = runtime.state_location
 
     if args.command == "restore":
-        report = restore(args.archive, home, dry_run=args.dry_run)
+        report = restore(args.archive, home, dry_run=args.dry_run, owners=runtime.owners())
         print(report.summary())
         if report.manifest.includes_secrets:
             print("  this archive contained credentials; they have been restored 0600")

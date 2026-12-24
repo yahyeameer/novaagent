@@ -26,6 +26,7 @@ from typing import Any
 
 from nova.errors import RuntimeAdapterError
 from nova.runtime.base import WORK_ACTIONS, WorkDecision
+from nova.runtime.hermes.work import belongs_to, work_store_path
 
 #: Prefix on a note NOVA attaches, so a board carrying both worker chatter and operator
 #: instruction says which is which without a join. The worker reads the whole comment.
@@ -44,8 +45,13 @@ def decide(
     actor: str,
     reason: str = "",
     note: str = "",
+    tenant_id: str = "",
 ) -> WorkDecision:
-    """Apply one decision. Returns what happened rather than raising on a refusal."""
+    """Apply one decision. Returns what happened rather than raising on a refusal.
+
+    Another tenant's task answers exactly as a missing one does: the difference would confirm
+    the id exists.
+    """
     if action not in WORK_ACTIONS:
         raise RuntimeAdapterError(
             f"{action!r} is not a work action; expected one of {', '.join(WORK_ACTIONS)}"
@@ -57,9 +63,10 @@ def decide(
 
     kb, kbc = _runtime_modules()
 
-    with kbc.connect_closing() as connection:
+    # By path for the reason submit() gives.
+    with kbc.connect_closing(work_store_path(home)) as connection:
         task = kb.get_task(connection, task_id)
-        if task is None:
+        if task is None or not belongs_to(getattr(task, "tenant", None) or "", tenant_id):
             return WorkDecision(
                 action=action,
                 task_id=task_id,

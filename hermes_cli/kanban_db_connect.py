@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from dataclasses import field
 from agent.deadline import poll_until
+from hermes_cli import kanban_tenant
 from hermes_cli.kanban_db_schedule import backfill_scheduled_deadlines
 from hermes_cli.sqlite_util import add_column_if_missing as _add_column_if_missing
 from pathlib import Path
@@ -709,8 +710,6 @@ def _bind_ambient_tenant() -> None:
         return
     _TENANT_BOUND = True
     try:
-        from hermes_cli import kanban_tenant
-
         if kanban_tenant.current() is None:
             kanban_tenant.from_env()
     except Exception:
@@ -799,7 +798,7 @@ def connect(db_path: Optional[Path] = None, *, board: Optional[str] = None) -> s
     if resolved in _INITIALIZED_PATHS:
         conn, same_file = _open_configured(path, lambda c: _is_initialized_file(path, resolved, c))
         if same_file:
-            return conn
+            return kanban_tenant.guard_writes(conn)
         # Cache says "initialized", but the file is not the one this process initialized: it was
         # deleted, replaced (a backup restore) or migrated externally. Left alone, queries fail with
         # "no such table: tasks" (empty re-create) or "no such table: task_runs" (an older board)
@@ -839,7 +838,7 @@ def connect(db_path: Optional[Path] = None, *, board: Optional[str] = None) -> s
                 _INITIALIZED_PATHS.add(resolved)
 
         conn, _ = _open_configured(path, _init_if_needed)
-    return conn
+    return kanban_tenant.guard_writes(conn)
 
 
 @contextlib.contextmanager

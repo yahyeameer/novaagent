@@ -36,6 +36,7 @@ from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from nova.errors import NovaError
 from nova._env import read_env_file
 
 MANIFEST_NAME = "nova-backup.json"
@@ -251,13 +252,26 @@ def restore(
     *,
     dry_run: bool = False,
     environ: Optional[dict] = None,
+    owners: Iterable[str] = (),
 ) -> RestoreReport:
-    """Extract a backup into ``home``, then report what credentials are still missing."""
+    """Extract a backup into ``home``, then report what credentials are still missing.
+
+    ``owners`` are the tenants already in that home, from the adapter. An archive belonging
+    to anyone else is refused: extracting it would put one client's agents, documents and
+    possibly credentials into another's deployment.
+    """
     manifest = read_manifest(archive_path)
     if manifest.version > BACKUP_VERSION:
         raise ValueError(
             f"{archive_path} was written by a newer NOVA (backup version "
             f"{manifest.version}; this one understands {BACKUP_VERSION})"
+        )
+
+    foreign = sorted(set(owners) - {manifest.tenant_id})
+    if foreign:
+        raise NovaError(
+            f"{archive_path} is a backup of tenant {manifest.tenant_id!r}, but {home} belongs "
+            f"to {', '.join(map(repr, foreign))}. Restore it into its own NOVA_HOME"
         )
 
     home.mkdir(parents=True, exist_ok=True)
@@ -277,8 +291,9 @@ def restore(
                 if source is None:
                     continue
                 data = source.read()
-                # Credentials keep 0600 on the way back in, whatever the archive said.
-                mode = 0o600 if destination.name in SECRET_NAMES else 0o644
+                # Credentials keep 0600 on the way back in, whatever the archive said. The
+                # rest never comes back wider than it was: signing keys live here too.
+                mode = 0o600 if destination.name in SECRET_NAMES else member.mode & 0o644
                 fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
                 try:
                     os.write(fd, data)

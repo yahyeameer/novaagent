@@ -28,6 +28,7 @@ from typing import Any, Optional, Sequence
 
 from nova.errors import RuntimeAdapterError
 from nova.runtime.base import SubmitResult, SubmittedItem, WorkItem
+from nova.runtime.hermes.work import work_store_path
 
 #: Recorded as the author of every task NOVA creates, so a board carrying both
 #: human-created and NOVA-created work says which is which without a join.
@@ -74,7 +75,9 @@ def submit(
     warnings: list[str] = []
     by_key: dict[str, str] = {}
 
-    with kbc.connect_closing() as connection:
+    # By path, never by environment: the runtime resolves its own board from HERMES_HOME, which
+    # on a host running two deployments may be the other one's.
+    with kbc.connect_closing(work_store_path(home)) as connection:
         for item in items:
             missing = [key for key in item.depends_on if key not in by_key]
             if missing:

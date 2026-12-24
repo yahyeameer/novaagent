@@ -178,6 +178,12 @@ variable "secret_prefix" {
     condition     = !strcontains(var.secret_prefix, "*")
     error_message = "secret_prefix must be a literal prefix, not a wildcard pattern."
   }
+
+  # Without the slash "nova/acme" also matches "nova/acme-labs/...", another tenant's secrets.
+  validation {
+    condition     = var.secret_prefix == "" || endswith(var.secret_prefix, "/")
+    error_message = "secret_prefix must end with \"/\", or it also matches tenants whose name starts the same way."
+  }
 }
 
 # ---------------------------------------------------------------------------

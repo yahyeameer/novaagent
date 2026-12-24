@@ -5,6 +5,8 @@ import sqlite3
 import time
 from typing import Any, Optional
 
+from hermes_cli.kanban_tenant import scope_clause
+
 def inherit_creator_origin(
     conn: sqlite3.Connection, task_id: str, creator_task_id: Optional[str], *,
     created_at: int,
@@ -33,9 +35,10 @@ def initial_task_state(
     """
     rows = {}
     if parents:
+        clause, params = scope_clause()
         rows = {row["id"]: row for row in conn.execute(
             "SELECT id, status, tenant FROM tasks WHERE id IN "
-            "(" + ",".join("?" * len(parents)) + ")", parents,
+            "(" + ",".join("?" * len(parents)) + ")" + clause, (*parents, *params),
         )}
         missing = [pid for pid in parents if pid not in rows]
         if missing:

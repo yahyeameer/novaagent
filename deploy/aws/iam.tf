@@ -54,8 +54,8 @@ data "aws_iam_policy_document" "runtime_boundary" {
       "logs:DescribeLogStreams",
       "logs:PutLogEvents",
       "secretsmanager:GetSecretValue",
-      "ssm:GetParameter",
-      "ssm:GetParameters",
+      # Not ssm:GetParameter*: the Session Manager policy below grants it on every parameter
+      # in the account, and in a shared account those include other tenants'. NOVA uses none.
       "ssmmessages:*",
       "ec2messages:*",
       "kms:Decrypt",

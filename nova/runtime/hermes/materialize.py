@@ -223,6 +223,18 @@ def check_tenant(
     return []
 
 
+def home_owners(paths: HermesPaths) -> dict[str, str]:
+    """``{agent id: tenant}`` for every stamped profile in this home."""
+    if not paths.profiles_dir.is_dir():
+        return {}
+    owners: dict[str, str] = {}
+    for entry in sorted(paths.profiles_dir.iterdir()):
+        marker = Provenance.read(paths.provenance_path(entry.name))
+        if marker is not None and marker.tenant_id:
+            owners[entry.name] = marker.tenant_id
+    return owners
+
+
 def atomic_write(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` atomically, refusing protected names."""
     if path.name in NEVER_WRITE:

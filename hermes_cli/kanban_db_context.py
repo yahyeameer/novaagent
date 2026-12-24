@@ -154,18 +154,20 @@ def _ctx_prior_attempts(lines: list[str], conn: sqlite3.Connection, task_id: str
         lines.append("")
 
 
-def _ctx_parent_results(lines: list[str], conn: sqlite3.Connection, task_id: str, now: int) -> None:
+def _ctx_parent_results(lines: list[str], conn: sqlite3.Connection, task: Task, now: int) -> None:
     """Done-parent handoffs: newest ``completed`` run's summary+metadata,
     falling back to ``task.result`` for pre-runs-table data. Stamped with a
     relative age so the worker re-verifies stale upstream results."""
     parent_rows = conn.execute(
-        "SELECT parent_id FROM task_links WHERE child_id = ? ORDER BY parent_id", (task_id,),
+        "SELECT parent_id FROM task_links WHERE child_id = ? ORDER BY parent_id", (task.id,),
     ).fetchall()
     wrote_header = False
     for pid in (r["parent_id"] for r in parent_rows):
         pt = _kb.get_task(conn, pid)
         if not pt or pt.status != "done":
             continue
+        if pt.tenant and task.tenant and pt.tenant != task.tenant:
+            continue  # the gateway builds this unbound; one client's results are not another's
         runs = [r for r in _kb.list_runs(conn, pid) if r.outcome == "completed"]
         runs.sort(key=lambda r: r.started_at, reverse=True)
         run = runs[0] if runs else None
@@ -196,15 +198,16 @@ def _ctx_parent_results(lines: list[str], conn: sqlite3.Connection, task_id: str
 
 def _ctx_role_history(lines: list[str], conn: sqlite3.Connection, task: Task, now: int) -> None:
     """The assignee's 5 most recent completed runs on OTHER tasks — implicit
-    role continuity without wiring anything into SOUL.md / MEMORY.md."""
+    role continuity without wiring anything into SOUL.md / MEMORY.md. Same tenant only: the
+    gateway builds this unbound, and two clients may each have an agent of this name."""
     if not task.assignee:
         return
     role_rows = conn.execute(
         "SELECT t.id, t.title, r.summary, r.ended_at "
         "FROM task_runs r JOIN tasks t ON r.task_id = t.id "
-        "WHERE r.profile = ? AND r.task_id != ? "
+        "WHERE r.profile = ? AND r.task_id != ? AND t.tenant IS ? "
         "  AND r.outcome = 'completed' "
-        "ORDER BY r.ended_at DESC LIMIT 5", (task.assignee, task.id),
+        "ORDER BY r.ended_at DESC LIMIT 5", (task.assignee, task.id, task.tenant),
     ).fetchall()
     if not role_rows:
         return
