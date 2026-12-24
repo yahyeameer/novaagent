@@ -261,7 +261,7 @@ def test_the_dashboard_font_is_served_from_here_as_a_font(live):
     """The interface's typeface ships with the build; there is no font host to fall back to."""
     fonts = list((STATIC_DIR / "assets").glob("*.woff2"))
     assert fonts, "the built dashboard carries no font"
-    status, body, headers = request(f"{live}/assets/{fonts[0].name}")
+    status, _, headers = request(f"{live}/assets/{fonts[0].name}")
     assert status == 200
     assert headers["Content-Type"] == "font/woff2"
     assert (STATIC_DIR / "PLUS-JAKARTA-SANS-OFL.txt").is_file(), "the font's licence must travel with it"
