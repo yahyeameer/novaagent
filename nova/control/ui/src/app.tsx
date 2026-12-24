@@ -1,14 +1,13 @@
 import { CommunicationsScreen } from "@/screens/communications";
 import * as React from "react";
-import {
-  Activity, Blocks, BookOpen, Boxes, CircleCheck, Gauge, LayoutDashboard,
-  ListChecks, ShieldCheck, Target, Plus } from "lucide-react";
-import { GlassPanel, SectionHeader, StatusPill } from "@/components/glass";
-import { MetricCard, Panel, PanelBody } from "@/components/panel";
+import { ArrowRight, Blocks, Boxes, CircleCheck, LayoutDashboard, Plus } from "lucide-react";
+import { GlassPanel, SectionHeader } from "@/components/glass";
+import { Panel } from "@/components/panel";
 import { Atmosphere, CommandBar, NAV, Sidebar, TopBar } from "@/components/shell";
 import { TooltipProvider } from "@/components/tooltip";
 import { AgentDetail, AgentsScreen } from "@/screens/agents";
 import { CreateAgent } from "@/screens/agent-create";
+import { OverviewHero } from "@/screens/overview-hero";
 import { SettingsScreen } from "@/screens/settings";
 import {
   ActivityScreen, ApprovalsScreen, ChannelsScreen, KnowledgeScreen,
@@ -19,8 +18,8 @@ import type {
   Objective, Policy, Task,
 } from "@/screens/types";
 import { AutomationsScreen } from "@/screens/automations";
-import { plural } from "@/lib/api";
-import { usePanel, useRoute, useTheme } from "@/lib/hooks";
+import { since } from "@/lib/state";
+import { usePanel, usePointerLight, useRoute, useTheme } from "@/lib/hooks";
 
 /** How many agents the Overview samples. Six fills two rows of the three-column preview
  *  at desktop width without pushing the panels beside it off the fold. */
@@ -48,6 +47,7 @@ const SCREEN_META: Record<string, { title: string; subtitle: string }> = {
 export default function App() {
   const { theme, toggle } = useTheme();
   const [route, go] = useRoute();
+  usePointerLight();
   const [commandOpen, setCommandOpen] = React.useState(false);
 
   // Bumped after any agent write so the list, the sidebar count and the open profile all
@@ -88,8 +88,6 @@ export default function App() {
   const decisionRows = decisions.state === "ok" ? decisions.data.decisions : [];
 
   const attention = taskRows.filter((t) => t.needs_attention);
-  const running = taskRows.filter((t) => ["running", "ready"].includes(String(t.runtime_status)));
-  const connected = channelRows.filter((c) => c.status === "connected");
 
   React.useEffect(() => {
     if (brand?.product_name) document.title = `${brand.product_name} — Control Center`;
@@ -177,7 +175,7 @@ export default function App() {
       </a>
 
       <div className="flex min-h-screen">
-        <aside className="border-glass-border sticky top-0 hidden h-screen w-[212px] shrink-0 border-r backdrop-blur-xl lg:block">
+        <aside className="stage stage-rail sticky top-0 hidden h-screen w-[228px] shrink-0 lg:block">
           <Sidebar route={route} go={go} items={nav}
                    tenant={brand?.tenant_id} product={brand?.product_name}
                    logo={brand?.logo ? "/platform/v1/branding/logo" : undefined} />
@@ -185,7 +183,7 @@ export default function App() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar
-            title={activeAgent ? (activeAgent.display_name ?? activeAgent.id) : meta.title}
+            title={meta.title}
             subtitle={activeAgent ? "Agent workspace" : meta.subtitle}
             runtime={health.state === "ok" ? String(health.data.runtime?.runtime ?? "") : undefined}
             healthy={health.state === "ok" ? health.data.runtime?.reachable !== false : undefined}
@@ -194,12 +192,12 @@ export default function App() {
 
           {/* Narrow viewports get the same sections as a scrollable rail rather than a
               hamburger: an operator on a tablet is still doing the desktop job. */}
-          <div className="border-glass-border flex gap-1 overflow-x-auto border-b px-4 py-2 lg:hidden">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-2 lg:hidden">
             {nav.map((item) => (
               <button
                 key={item.id} type="button" onClick={() => go(item.id)}
                 aria-current={route.startsWith(item.id) ? "page" : undefined}
-                className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
+                className={`shrink-0 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors ${
                   route.startsWith(item.id) ? "glass-solid text-ink" : "text-ink-muted"}`}
               >
                 {item.label}
@@ -207,7 +205,8 @@ export default function App() {
             ))}
           </div>
 
-          <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-6 py-6">
+          {/* Keyed by section, so a new screen arrives and a refresh of the same one does not. */}
+          <main id="main" key={route} className="enter mx-auto w-full max-w-[1400px] flex-1 px-4 py-3 sm:px-6">
             {creatingAgent ? (
               <CreateAgent
                 existing={agentRows.map((a) => a.id)}
@@ -232,57 +231,60 @@ export default function App() {
                   It may have been deleted, or the link may be stale.
                 </p>
                 <button type="button" onClick={() => go("agents")}
-                  className="glass-solid text-ink mt-3 rounded-lg px-3 py-1.5 text-[12.5px] font-medium">
+                  className="btn mt-3 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold">
                   All agents
                 </button>
               </GlassPanel>
             ) : route === "overview" ? (
               <div className="space-y-6">
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  <MetricCard label="Working now" value={running.length} tone="running"
-                    source={tasks.state}
-                    caption={running.length ? "items running or ready to start" : "nothing running"}
-                    onClick={() => go("work")}
-                    hint="Items a worker is running or ready to pick up." />
-                  <MetricCard label="Needs a human" value={attention.length}
-                    source={tasks.state}
-                    tone={attention.length ? "waiting" : "neutral"}
-                    caption={attention.length ? "held until someone decides" : "nothing is held"}
-                    onClick={() => go("approvals")}
-                    hint="Work the runtime stopped and will not resume without a decision." />
-                  <MetricCard label="Agents" value={agentRows.length} onClick={() => go("agents")}
-                    source={agents.state}
-                    caption={`${agentRows.filter((a) => a.in_sync !== false).length} in sync with the bundle`}
-                    hint="Declared in the tenant bundle and materialized into the runtime." />
-                  <MetricCard label="Channels live" value={connected.length} onClick={() => go("channels")}
-                    source={channels.state}
-                    caption={channelRows.length ? `of ${plural(channelRows.length, "connection")}` : "none connected"}
-                    hint="Connected and holding every credential the provider needs." />
-                </div>
+                <OverviewHero agents={agents} tasks={tasks} channels={channels}
+                              knowledge={knowledgeRows} go={go} />
 
-                <div className="grid gap-5 xl:grid-cols-3">
-                  <div className="xl:col-span-2">
-                    {/* h-full: the grid row is as tall as the right-hand column, and a
-                        panel that stops short of it reads as a rendering fault rather
-                        than a deliberate edge. */}
-                    <GlassPanel className="h-full p-5">
-                      <SectionHeader title="The workforce" icon={Boxes}
-                        detail="Every agent, what it is doing, and what it may reach."
-                        action={
-                          <button type="button" onClick={() => go("agents")}
-                            className="text-ink-faint hover:text-ink text-[12px] transition-colors">
-                            {agentRows.length > OVERVIEW_AGENTS
-                              ? `View all ${agentRows.length}`
-                              : "View all"}
-                          </button>
-                        } />
-                      <AgentsScreen agents={agents} tasks={taskRows} channels={channelRows}
-                                    limit={OVERVIEW_AGENTS}
-                                    onOpen={(id) => go(`agents/${id}`)} />
-                    </GlassPanel>
-                  </div>
+                <div className="grid gap-x-5 gap-y-7 pt-2 xl:grid-cols-3">
+                  {/* Cards straight on the canvas, with no pane around them: glass holding
+                      glass shows neither, and a tenant with two agents was left looking at
+                      a mostly empty box. */}
+                  <section className="xl:col-span-2">
+                    <SectionHeader title="The workforce" icon={Boxes}
+                      detail="Every agent, what it is doing, and what it may reach."
+                      action={
+                        <button type="button" onClick={() => go("agents")}
+                          className="text-ink-muted hover:text-ink group inline-flex items-center gap-1 text-[12.5px] font-semibold transition-colors">
+                          {agentRows.length > OVERVIEW_AGENTS ? `View all ${agentRows.length}` : "View all"}
+                          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      } />
+                    <AgentsScreen agents={agents} tasks={taskRows} channels={channelRows}
+                                  limit={OVERVIEW_AGENTS} compact
+                                  onOpen={(id) => go(`agents/${id}`)} />
+                  </section>
 
                   <div className="space-y-5">
+                    <Panel title="Needs a human" icon={CircleCheck} state={tasks}
+                           detail="Held until someone decides."
+                           empty={(d) => d.tasks.some((t) => t.needs_attention) ? null : {
+                             title: "Nothing is waiting",
+                             detail: "Your workforce is operating inside its permitted actions.",
+                           }}>
+                      {(data) => (
+                        <ul className="divide-glass-border divide-y">
+                          {data.tasks.filter((t) => t.needs_attention).slice(0, 5).map((task) => (
+                            <li key={task.task_id} className="py-1 first:pt-0 last:pb-0">
+                              <button type="button" onClick={() => go("approvals")}
+                                className="group row flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left">
+                                <span className="bg-waiting h-8 w-[3px] shrink-0 rounded-full" />
+                                <span className="min-w-0 flex-1">
+                                  <span dir="auto" className="text-ink line-clamp-2 block text-[13px] leading-snug font-medium">{task.title}</span>
+                                  <span className="text-ink-faint mt-0.5 block text-[11.5px]">{task.agent_id} · {since(task.created_at)}</span>
+                                </span>
+                                <ArrowRight className="reveal text-ink-muted size-4 shrink-0" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Panel>
+
                     <Panel title="Platform" icon={LayoutDashboard} state={health}
                            detail="What the platform and the runtime each say.">
                       {(data) => (
@@ -294,32 +296,14 @@ export default function App() {
                         </dl>
                       )}
                     </Panel>
-
-                    <Panel title="Needs a human" icon={CircleCheck} state={tasks}
-                           detail="Held until someone decides."
-                           empty={(d) => d.tasks.some((t) => t.needs_attention) ? null : {
-                             title: "Nothing is waiting",
-                             detail: "Your workforce is operating inside its permitted actions.",
-                           }}>
-                      {(data) => (
-                        <ul className="divide-glass-border divide-y">
-                          {data.tasks.filter((t) => t.needs_attention).slice(0, 5).map((task) => (
-                            <li key={task.task_id} className="py-2 first:pt-0 last:pb-0">
-                              <p className="text-ink line-clamp-2 text-[12.5px] leading-snug">{task.title}</p>
-                              <p className="text-ink-faint mt-0.5 text-[11px]">{task.agent_id}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </Panel>
                   </div>
                 </div>
 
-                <GlassPanel className="p-5">
+                <section className="pt-2">
                   <SectionHeader title="Channels" icon={Blocks}
                     detail="Where the workforce can be reached, and by whom." />
-                  <ChannelsScreen channels={channels} />
-                </GlassPanel>
+                  <ChannelsScreen channels={channels} connectedOnly />
+                </section>
               </div>
             ) : route === "agents" ? (
               <div className="space-y-4">
@@ -329,7 +313,7 @@ export default function App() {
                   </p>
                   <button
                     type="button" onClick={() => go("agents/new")}
-                    className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
+                    className="btn btn-primary inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[13px] font-bold"
                   >
                     <Plus className="size-3.5" /> New agent
                   </button>
@@ -363,7 +347,7 @@ export default function App() {
             : <ObjectivesScreen objectives={objectives} />}
           </main>
 
-          <footer className="text-ink-faint mx-auto w-full max-w-[1400px] px-6 pt-2 pb-8 text-[11.5px]">
+          <footer className="text-ink-faint mx-auto w-full max-w-[1400px] px-4 pt-6 pb-8 sm:px-6 text-[11.5px]">
             <div className="border-glass-border flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-4">
               <span>{brand?.company_name ?? "NOVA"}</span>
               {brand?.support?.email ? <span>{brand.support.email}</span> : null}

@@ -277,8 +277,8 @@ function ServerRow({
       <button
         type="button" disabled={busy} onClick={onToggle}
         className={
-          "shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40 " +
-          (server.granted ? "border-glass-border text-ink-muted border" : "glass-solid text-ink")
+          "shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40 btn " +
+          (server.granted ? "" : "btn-primary")
         }
       >
         {busy ? <Loader2 className="size-3.5 animate-spin" /> : server.granted ? "Revoke" : "Grant"}
@@ -319,7 +319,7 @@ function PluginRow({
             aria-pressed={plugin.state === state.id}
             onClick={() => onSet(state.id)}
             className={
-              "rounded-lg px-2.5 py-1 text-[11.5px] font-medium disabled:opacity-40 " +
+              "rounded-lg px-2.5 py-1 text-[11.5px] font-semibold disabled:opacity-40 btn " +
               (plugin.state === state.id
                 ? "glass-solid text-ink"
                 : "text-ink-faint hover:text-ink")

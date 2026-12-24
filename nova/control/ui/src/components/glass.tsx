@@ -1,9 +1,9 @@
 /* NOVA glass primitives.
  *
  * Deliberately small and CSS-first. Every visual effect here is a class in
- * `index.css`; React contributes structure and, in exactly one place, two custom
- * properties on mousemove. Nothing animates on a JS timer, nothing reads layout
- * during a frame, and nothing renders to a canvas — a control plane that is slow
+ * `index.css`; React contributes structure, and `usePointerLight` writes three custom
+ * properties to the panes near the pointer. Nothing animates on a JS timer and nothing
+ * renders to a canvas — a control plane that is slow
  * on an ordinary laptop is a control plane people stop opening.
  */
 import * as React from "react";
@@ -26,26 +26,31 @@ export function GlassPanel({
   );
 }
 
-/** A panel whose highlight follows the pointer. The effect is intentionally almost
- *  subliminal: it makes the surface feel physically present without becoming a toy. */
+/** A pane that catches the pointer's light along its edge. With `interactive` it also
+ *  lifts, which is a promise that pressing it does something. */
 export function GlassCard({
-  className, interactive = true, children, ...props
+  className, interactive = true, ...props
 }: React.ComponentProps<"div"> & { interactive?: boolean }) {
-  const onMove = React.useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.currentTarget;
-    const box = target.getBoundingClientRect();
-    target.style.setProperty("--px", `${((event.clientX - box.left) / box.width) * 100}%`);
-    target.style.setProperty("--py", `${((event.clientY - box.top) / box.height) * 100}%`);
-  }, []);
-
   return (
-    <div
-      onMouseMove={onMove}
-      className={cn("glass lucent rounded-xl", interactive && "interactive", className)}
-      {...props}
-    >
-      {children}
-    </div>
+    <div className={cn("glass lucent rounded-xl", interactive && "interactive", className)} {...props} />
+  );
+}
+
+/** An agent's mark. The ring reports state: turning while it has work in hand, steady
+ *  amber when it is held for a person, absent when idle. */
+export function AgentMark({
+  text, state = "neutral", large,
+}: { text: string; state?: State; large?: boolean }) {
+  return (
+    <span className={cn("relative shrink-0", large ? "size-14" : "size-10")}>
+      {state === "running" || state === "waiting" ? (
+        <span aria-hidden className={cn("ring", `ring-${state}`)} />
+      ) : null}
+      <span className={cn("mark grid size-full place-items-center rounded-[10px] font-bold",
+        large ? "text-[17px]" : "text-[12.5px]")}>
+        {text}
+      </span>
+    </span>
   );
 }
 
@@ -89,17 +94,20 @@ const TONE: Record<State, string> = {
 };
 
 export function StatusPill({
-  state, children, dot = true, className,
-}: { state: State; children: React.ReactNode; dot?: boolean; className?: string }) {
+  state, children, dot = true, className, live,
+}: { state: State; children: React.ReactNode; dot?: boolean; className?: string;
+  /** A call on the line right now: the dot becomes a moving voice meter. */
+  live?: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap",
         TONE[state],
         className,
       )}
     >
-      {dot ? <StatusDot state={state} /> : null}
+      {live ? <span aria-hidden className="voice"><i /><i /><i /><i /></span>
+        : dot ? <StatusDot state={state} /> : null}
       {children}
     </span>
   );
@@ -109,7 +117,7 @@ export function Chip({ children, className }: { children: React.ReactNode; class
   return (
     <span
       className={cn(
-        "border-glass-border bg-glass-1 text-ink-muted inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
+        "border-glass-border bg-glass-1 text-ink-muted inline-flex items-center rounded-md border px-2 py-1 text-[11px] leading-none font-medium",
         className,
       )}
     >
@@ -129,12 +137,12 @@ export function SectionHeader({
   return (
     <div className="mb-4 flex items-start gap-3">
       {Icon ? (
-        <div className="glass-solid mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg">
-          <Icon className="text-ink-muted size-4" />
+        <div className="mark mt-px grid size-9 shrink-0 place-items-center rounded-[10px]">
+          <Icon className="size-[17px]" />
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
-        <h2 className="text-ink text-[15px] leading-tight font-semibold tracking-tight">{title}</h2>
+        <h2 className="text-ink text-[16px] leading-tight font-bold tracking-tight">{title}</h2>
         {detail ? <p className="text-ink-faint mt-0.5 text-[13px] leading-snug">{detail}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -152,10 +160,10 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center px-6 py-10 text-center">
-      <div className="glass-solid mb-4 grid size-11 place-items-center rounded-xl">
-        {Icon ? <Icon className="text-ink-faint size-5" /> : null}
+      <div className="mark mb-4 grid size-12 place-items-center rounded-xl">
+        {Icon ? <Icon className="size-5" /> : null}
       </div>
-      <p className="text-ink text-sm font-medium">{title}</p>
+      <p className="text-ink text-[14.5px] font-semibold">{title}</p>
       <p className="text-ink-faint mt-1.5 max-w-md text-[13px] leading-relaxed">{detail}</p>
       {hint ? (
         <code className="glass-solid text-ink-muted mt-3 rounded-md px-2 py-1 font-mono text-[11px]">

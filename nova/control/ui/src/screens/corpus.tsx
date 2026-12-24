@@ -185,7 +185,7 @@ export function CorpusPanel({ sourceId, onChanged }: { sourceId: string; onChang
           <button
             type="button" disabled={busy}
             onClick={() => void act("reindex", "reindex", {})}
-            className="glass-solid text-ink mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40"
+            className="btn mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40"
           >
             {busy && result.what === "reindex" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
             Rebuild the index
@@ -199,7 +199,7 @@ export function CorpusPanel({ sourceId, onChanged }: { sourceId: string; onChang
             <button
               type="button" disabled={busy}
               onClick={() => void act("sync", "sync", {})}
-              className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+              className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {busy && result.what === "sync" ? <Loader2 className="size-3.5 animate-spin" /> : <CloudDownload className="size-3.5" />}
               {busy && result.what === "sync" ? "Syncing…" : "Sync from the bucket"}
@@ -220,7 +220,7 @@ export function CorpusPanel({ sourceId, onChanged }: { sourceId: string; onChang
           </>
         ) : (
           <>
-            <label className="glass-solid text-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium">
+            <label className="btn inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold">
               {busy && result.what === "upload" ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
               {busy && result.what === "upload" ? "Uploading…" : "Upload a document"}
               <input

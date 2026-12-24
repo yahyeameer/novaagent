@@ -99,8 +99,8 @@ export function SaveBar({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button" onClick={onSave} disabled={!dirty || busy || disabled}
-          className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5
-                     text-[12.5px] font-medium transition-opacity disabled:opacity-40"
+          className="btn btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5
+                     text-[12.5px] font-semibold disabled:opacity-40"
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
           {busy ? "Saving…" : label}

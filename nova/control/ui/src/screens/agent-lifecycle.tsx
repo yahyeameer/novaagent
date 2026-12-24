@@ -81,7 +81,7 @@ export function AgentLifecycle({ agentId, displayName, enabled, onChanged, onDel
             </div>
             <button
               type="button" onClick={() => setDupOpen((o) => !o)}
-              className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
+              className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold"
             >
               <Copy className="size-3.5" /> Duplicate
             </button>
@@ -107,7 +107,7 @@ export function AgentLifecycle({ agentId, displayName, enabled, onChanged, onDel
                       setDupOpen(false); setNewId(""); setNewName(""); onChanged();
                     })
                   }
-                  className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+                  className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
                 >
                   {busy("duplicate") ? <Loader2 className="size-3.5 animate-spin" /> : <Copy className="size-3.5" />}
                   {busy("duplicate") ? "Duplicating…" : "Create the copy"}
@@ -131,7 +131,7 @@ export function AgentLifecycle({ agentId, displayName, enabled, onChanged, onDel
             type="button"
             disabled={busy("archive") || busy("restore")}
             onClick={() => run(enabled ? "archive" : "restore", {}, onChanged)}
-            className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+            className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
           >
             {busy("archive") || busy("restore") ? (
               <Loader2 className="size-3.5 animate-spin" />

@@ -337,7 +337,7 @@ function LogoPanel({ settings, onSaved }: { settings: Settings; onSaved: () => v
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="glass-solid text-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium">
+              <label className="btn inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold">
                 {pending === kind ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
                 {pending === kind ? "Uploading…" : settings.logo[kind] ? "Replace" : "Upload"}
                 <input

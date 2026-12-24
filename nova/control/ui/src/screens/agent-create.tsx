@@ -297,7 +297,7 @@ export function CreateAgent({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button" onClick={create} disabled={busy || !identityReady || Boolean(created)}
-                className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+                className="btn btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
               >
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
                 {busy ? "Creating agent…" : "Create agent"}
@@ -315,7 +315,7 @@ export function CreateAgent({
                 </p>
                 <button
                   type="button" onClick={() => onCreated(created)}
-                  className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
+                  className="btn btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold"
                 >
                   Open {created} <ArrowRight className="size-3.5" />
                 </button>
@@ -336,7 +336,7 @@ export function CreateAgent({
             <button
               type="button" disabled={!canAdvance}
               onClick={() => setStep(STEPS[Math.min(STEPS.length - 1, index + 1)])}
-              className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+              className="btn btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
             >
               Next <ArrowRight className="size-3.5" />
             </button>

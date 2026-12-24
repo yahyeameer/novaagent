@@ -304,7 +304,7 @@ function BackupsField({
       {rows.length > 0 && rows.length < 5 ? (
         <button
           type="button" onClick={() => onChange([...rows, { model: "" }])}
-          className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium"
+          className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold"
         >
           <Plus className="size-3.5" /> Add another
         </button>

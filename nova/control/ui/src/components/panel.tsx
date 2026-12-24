@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, Lock, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Inbox, Lock, RotateCw } from "lucide-react";
 import { EmptyState, GlassCard, GlassPanel, GlassSkeleton, SectionHeader } from "@/components/glass";
 import { InfoDot } from "@/components/tooltip";
 import { useCountUp } from "@/lib/hooks";
@@ -20,14 +20,17 @@ export function Panel<T>({
   return (
     <GlassPanel className={cn("p-5", className)}>
       <SectionHeader title={title} detail={detail} icon={icon} action={action} />
-      <PanelBody state={state} empty={empty}>{children}</PanelBody>
+      <PanelBody state={state} empty={empty} icon={icon}>{children}</PanelBody>
     </GlassPanel>
   );
 }
 
 export function PanelBody<T>({
-  state, children, empty,
+  state, children, empty, icon = Inbox,
 }: {
+  /** Shown when there is nothing to list. Never a warning sign: most empty panels here,
+   *  "Nothing is waiting" above all, are good news. */
+  icon?: React.ComponentType<{ className?: string }>;
   state: Loaded<T>;
   children: (data: T) => React.ReactNode;
   empty?: (data: T) => { title: string; detail: string; hint?: string } | null;
@@ -55,7 +58,7 @@ export function PanelBody<T>({
     return <ErrorState message={state.message} />;
   }
   const blank = empty?.(state.data);
-  return blank ? <EmptyState {...blank} icon={AlertTriangle} /> : <>{children(state.data)}</>;
+  return blank ? <EmptyState {...blank} icon={icon} /> : <>{children(state.data)}</>;
 }
 
 /** Errors are calm and actionable. The technical detail is available but folded away:
@@ -78,7 +81,7 @@ export function ErrorState({ message }: { message: string }) {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="glass-solid text-ink hover:border-glass-border-lit inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors"
+              className="btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors"
             >
               <RotateCw className="size-3" /> Retry
             </button>
@@ -118,27 +121,30 @@ export function MetricCard({
   source?: "ok" | "loading" | "error" | "forbidden";
 }) {
   const known = source === "ok";
+  // A state colour on a zero claims the state is happening.
+  const lit = known && value > 0;
   const shown = useCountUp(known ? value : 0);
-  const toneClass = known ? {
+  const toneClass = lit ? {
     neutral: "text-ink", running: "text-running", waiting: "text-waiting", blocked: "text-blocked",
-  }[tone] : "text-ink-faint";
+  }[tone] : known ? "text-ink" : "text-ink-faint";
 
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="text-ink-faint text-[11px] font-medium tracking-wide uppercase">
+        <span className="text-ink-muted text-[12.5px] font-medium">
           {label}
         </span>
         {hint ? <InfoDot text={hint} /> : Icon ? <Icon className="text-ink-faint/60 size-3.5" /> : null}
       </div>
-      <div className={cn("mt-2 text-[28px] leading-none font-semibold", toneClass)}>
+      <div className={cn("mt-2.5 text-[34px] leading-none font-bold tracking-[-0.03em]", toneClass)}>
         {known ? shown.toLocaleString() : "—"}
       </div>
-      <p className="text-ink-faint mt-1.5 text-[12px]">
-        {known ? caption
+      <p className="text-ink-faint mt-2 flex items-center gap-1 text-[12px]">
+        <span className="min-w-0 flex-1">{known ? caption
           : source === "loading" ? "reading…"
           : source === "forbidden" ? "not visible to your role"
-          : "could not be read"}
+          : "could not be read"}</span>
+        {onClick ? <ArrowUpRight aria-hidden className="reveal text-ink size-4 shrink-0" /> : null}
       </p>
     </>
   );

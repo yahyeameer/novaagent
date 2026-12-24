@@ -290,7 +290,7 @@ function ScheduleEditor({
         <button
           type="button" disabled={!editor.dirty || editor.busy}
           onClick={editor.submit}
-          className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40"
+          className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40"
         >
           {editor.busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
           {editor.busy ? "Updating…" : "Update schedule"}
