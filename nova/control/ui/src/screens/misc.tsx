@@ -2,8 +2,9 @@ import * as React from "react";
 
 import { CorpusPanel } from "@/screens/corpus";
 import {
-  Activity, Blocks, BookOpen, CircleCheck, Gauge, ListChecks, ShieldCheck, Target,
+  Activity, Blocks, BookOpen, ChevronDown, CircleCheck, Gauge, ListChecks, ShieldCheck, Target,
 } from "lucide-react";
+import { Monogram } from "@/components/catalog";
 import { Chip, EmptyState, GlassCard, GlassPanel, SectionHeader, StatusPill } from "@/components/glass";
 import { Hint, InfoDot } from "@/components/tooltip";
 import { PanelBody } from "@/components/panel";
@@ -547,13 +548,14 @@ export function ChannelsScreen({
         detail: "Connect one and customers can talk to your workforce where they already are.",
       } : null}>
       {(data) => (
-        <div className={connectedOnly ? "grid gap-4 md:grid-cols-2 xl:grid-cols-3" : "space-y-4"}>
+        <div className={connectedOnly ? "grid gap-4 md:grid-cols-2 xl:grid-cols-3" : "grid grid-cols-1 items-start gap-4 lg:grid-cols-2"}>
           {data.channels.map((channel) => {
             const missing = Object.entries(channel.missing_by_agent ?? {})
               .filter(([, names]) => (names as string[])?.length);
             return (
               <GlassCard key={channel.id} className="p-5" interactive={false}>
-                <div className="flex flex-wrap items-start gap-3">
+                <div className="flex items-start gap-3">
+                  <Monogram name={channel.provider_label ?? channel.id} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-ink text-[14.5px] font-semibold">
@@ -663,13 +665,13 @@ function ChannelCatalogue({
   if (!catalogue.length) return null;
 
   return (
-    <GlassPanel className="p-5">
+    <GlassPanel className="p-5 lg:col-span-2">
       <SectionHeader
-        title="Available to connect"
+        icon={Blocks} title="Available to connect"
         detail="Every platform this runtime bundles an adapter for."
         action={<span className="text-ink-faint text-[11.5px]">{catalogue.length} platforms</span>}
       />
-      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
         {catalogue.map((provider: any) => {
           const live = connected.has(provider.id);
           const required = (provider.credentials ?? []).filter((c: any) => c.required);
@@ -680,18 +682,21 @@ function ChannelCatalogue({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setOpen(expanded ? null : provider.id)}
-                className="border-glass-border hover:bg-glass w-full rounded-lg border p-3 text-left transition-colors"
+                className="glass lucent interactive tile w-full rounded-lg p-3 text-left"
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-ink truncate text-[13px] font-medium">{provider.label}</span>
+                <div className="flex items-center gap-3">
+                  <Monogram name={provider.label} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-ink truncate text-[13.5px] font-semibold">{provider.label}</p>
+                    <p className="text-ink-faint text-[12px]">
+                      {required.length
+                        ? `${plural(required.length, "credential")} required`
+                        : "no credentials declared"}
+                    </p>
+                  </div>
                   {live ? <StatusPill state="running">Declared</StatusPill> : null}
+                  <ChevronDown aria-hidden className={`text-ink-faint size-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 </div>
-                <p className="text-ink-faint mt-1 font-mono text-[11px]">{provider.id}</p>
-                <p className="text-ink-faint mt-1.5 text-[11.5px]">
-                  {required.length
-                    ? `${plural(required.length, "credential")} required`
-                    : "no credentials declared"}
-                </p>
 
                 {expanded ? (
                   <div className="border-glass-border mt-2.5 space-y-2 border-t pt-2.5">

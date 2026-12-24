@@ -142,7 +142,7 @@ export function useMarker<E extends HTMLElement>(current: string) {
     const host = ref.current;
     if (!host) return;
     const measure = () => {
-      const target = host.querySelector<HTMLElement>("[aria-current='page'], [aria-selected='true']");
+      const target = host.querySelector<HTMLElement>("[aria-current='page'], [aria-selected='true'], [aria-pressed='true']");
       setBox(target ? {
         width: target.offsetWidth, height: target.offsetHeight,
         transform: `translate(${target.offsetLeft}px, ${target.offsetTop}px)`,

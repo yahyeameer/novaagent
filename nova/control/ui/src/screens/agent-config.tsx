@@ -12,9 +12,10 @@
  */
 
 import * as React from "react";
-import { Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, User, Wrench } from "lucide-react";
+import { BookOpen, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, User, Wrench } from "lucide-react";
 
 import { GlassPanel, SectionHeader } from "@/components/glass";
+import { ToolPicker } from "@/components/catalog";
 import { ChipSelect, Select, TextArea, TextInput, Toggle } from "@/components/form";
 import { post } from "@/lib/api";
 import { SaveBar, useEditable } from "@/lib/editing";
@@ -388,12 +389,8 @@ function CapabilitySection({
   const perms = useSection<string[]>(agentId, serverPerms, "permissions", onSaved);
   const knowledge = useSection<typeof serverKnowledge>(agentId, serverKnowledge, "knowledge", onSaved);
 
-  const toolsetIds = config.choices.toolsets.map((t) => t.id);
-  const describe = (id: string) => {
-    const entry = config.choices.toolsets.find((t) => t.id === id);
-    if (!entry) return undefined;
-    return entry.tools.length ? `${entry.description} — ${entry.tools.join(", ")}` : entry.description;
-  };
+  const toolsets = config.choices.toolsets;
+  const chosen = tools.value?.toolsets ?? [];
   const denyOptions = React.useMemo(() => {
     const named = new Set<string>(tools.value?.deny ?? []);
     for (const id of tools.value?.toolsets ?? []) {
@@ -407,18 +404,13 @@ function CapabilitySection({
       <GlassPanel className="p-5">
         <SectionHeader
           icon={Wrench} title="Tools"
-          detail="Groups the runtime understands. Deny wins over everything else."
+          detail={`${chosen.length} of ${toolsets.length} groups on. A denied tool stays off whatever else is on.`}
         />
         <div className="space-y-5">
+          <ToolPicker choices={toolsets} selected={chosen}
+                      onChange={(next) => tools.edit((c) => ({ ...c, toolsets: next }))} />
           <ChipSelect
-            label="Toolsets" options={toolsetIds} selected={tools.value?.toolsets ?? []}
-            describe={describe}
-            onChange={(toolsets) => tools.edit((c) => ({ ...c, toolsets }))}
-            hint={`${toolsetIds.length} groups, read from the runtime's own registry.`}
-            emptyNote="This runtime does not publish a toolset registry."
-          />
-          <ChipSelect
-            label="Denied tools" options={denyOptions} selected={tools.value?.deny ?? []}
+            refusing label="Denied tools" options={denyOptions} selected={tools.value?.deny ?? []}
             onChange={(deny) => tools.edit((c) => ({ ...c, deny }))}
             hint="Removed even when a selected toolset would grant them. This is the half the runtime enforces."
             emptyNote="Select a toolset first; its tools become deniable."
@@ -447,7 +439,7 @@ function CapabilitySection({
       </GlassPanel>
 
       <GlassPanel className="p-5">
-        <SectionHeader title="Knowledge" detail="Corpora this agent may read." />
+        <SectionHeader icon={BookOpen} title="Knowledge" detail="Corpora this agent may read." />
         <ChipSelect
           label="Readable corpora" options={config.choices.knowledge}
           selected={knowledge.value?.sources ?? []}

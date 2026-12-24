@@ -133,6 +133,48 @@ export function AgentsScreen({
   );
 }
 
+/** Who this agent is and what state it is in, above every tab. */
+function AgentHeader({ agent, held, working }: { agent: Agent; held: number; working: number }) {
+  return (
+    <section className="stage stage-hero grain rounded-[20px] p-5 sm:p-6">
+      <div className="flex flex-wrap items-start gap-5">
+        <AgentMark large text={initials(agent.display_name ?? agent.id)}
+          state={agent.enabled === false ? "neutral" : held ? "waiting"
+            : working ? "running" : "neutral"} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-ink text-[24px] leading-tight font-bold tracking-[-0.025em]">
+            {agent.display_name ?? agent.id}
+          </h2>
+          <p className="text-ink-faint mt-1 text-[12.5px]">{agent.id}</p>
+          {agent.description ? (
+            <p className="text-ink-muted mt-2 max-w-2xl text-[13px] leading-relaxed">
+              {agent.description}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          {/* Only states real data can back. There is no per-agent process heartbeat —
+              Hermes spawns workers and the control plane sees their work rows, not their
+              processes — so "Running" in the sense of "a process is alive right now" is
+              never shown, and an unreachable runtime says so instead of guessing. */}
+          {agent.enabled === false ? (
+            <StatusPill state="neutral">Disabled</StatusPill>
+          ) : agent.materialized === false ? (
+            <StatusPill state="waiting">Not yet applied</StatusPill>
+          ) : held ? (
+            <StatusPill state="waiting">{held} awaiting a human</StatusPill>
+          ) : working ? (
+            <StatusPill state="running">Working · {plural(working, "task")}</StatusPill>
+          ) : (
+            <StatusPill state="neutral">Idle</StatusPill>
+          )}
+          {agent.in_sync === false ? <StatusPill state="blocked">Drifted from bundle</StatusPill> : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** Entering an agent should feel like entering its workspace: identity and state at the
  *  top, then only what is true about THIS agent. */
 export function AgentDetail({
@@ -186,42 +228,7 @@ export function AgentDetail({
         <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-0.5" /> All agents
       </button>
 
-      <section className="stage stage-hero grain rounded-[20px] p-5 sm:p-6">
-        <div className="flex flex-wrap items-start gap-5">
-          <AgentMark large text={initials(agent.display_name ?? agent.id)}
-            state={agent.enabled === false ? "neutral" : attention.length ? "waiting"
-              : running.length ? "running" : "neutral"} />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-ink text-[24px] leading-tight font-bold tracking-[-0.025em]">
-              {agent.display_name ?? agent.id}
-            </h2>
-            <p className="text-ink-faint mt-1 text-[12.5px]">{agent.id}</p>
-            {agent.description ? (
-              <p className="text-ink-muted mt-2 max-w-2xl text-[13px] leading-relaxed">
-                {agent.description}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-col items-end gap-2">
-            {/* Only states real data can back. There is no per-agent process heartbeat —
-                Hermes spawns workers and the control plane sees their work rows, not their
-                processes — so "Running" in the sense of "a process is alive right now" is
-                never shown, and an unreachable runtime says so instead of guessing. */}
-            {agent.enabled === false ? (
-              <StatusPill state="neutral">Disabled</StatusPill>
-            ) : agent.materialized === false ? (
-              <StatusPill state="waiting">Not yet applied</StatusPill>
-            ) : attention.length ? (
-              <StatusPill state="waiting">{attention.length} awaiting a human</StatusPill>
-            ) : running.length ? (
-              <StatusPill state="running">Working · {plural(running.length, "task")}</StatusPill>
-            ) : (
-              <StatusPill state="neutral">Idle</StatusPill>
-            )}
-            {agent.in_sync === false ? <StatusPill state="blocked">Drifted from bundle</StatusPill> : null}
-          </div>
-        </div>
-      </section>
+      <AgentHeader agent={agent} held={attention.length} working={running.length} />
 
       <Tabs label="Agent sections" tabs={tabs} value={tab} onChange={setTab} />
 
