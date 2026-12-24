@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   test:
-    # NOVA: twelve slices on GitHub's 4-core runners, six workers each. Upstream runs six
+    # NOVA: twelve slices on GitHub's 4-core runners, one worker per core. Upstream runs six
     # 16-core slices with 24 workers, which on four cores starves files into their timeouts.
     # run_tests_parallel.py partitions from the checkout alone, so every slice agrees
     # on the split without a planning job.
@@ -116,8 +116,8 @@ jobs:
           HERMES_TEST_SLICE: ${{ matrix.slice }}/12
           HERMES_TEST_FORKSERVER: "1"
           HERMES_TEST_POOLED: "1"
-          HERMES_TEST_WORKERS: 6
-          HERMES_TEST_FILE_TIMEOUT: 600
+          HERMES_TEST_WORKERS: 4
+          HERMES_TEST_FILE_TIMEOUT: 1200
           # Ensure tests don't accidentally call real APIs
           OPENROUTER_API_KEY: ""
           OPENAI_API_KEY: ""
