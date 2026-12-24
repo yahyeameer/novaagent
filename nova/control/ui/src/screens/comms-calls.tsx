@@ -10,7 +10,7 @@ import { commsLabel, commsState, type CallDetail, type CallRow } from "./comms-t
 
 /** Live actions the API accepts, by call state. The server re-checks; this only decides
  *  which buttons are worth showing. */
-const CAN_END = new Set(["dialing", "ringing", "answered", "in_progress"]);
+const CAN_END = new Set(["initiated", "ringing", "answered", "session_connected", "transferred"]);
 
 export function CallsTab({ nonce, changed }: { nonce: number; changed: () => void }) {
   const calls = usePanel<{ calls: CallRow[]; active: number }>("/communications/calls", 8000, nonce);

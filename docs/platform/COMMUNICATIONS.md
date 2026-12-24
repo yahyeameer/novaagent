@@ -14,7 +14,7 @@ a test carrier. Business requirements: *NOVA Voice & Communications Workforce BR
 
 | Piece | File | What it does |
 |---|---|---|
-| Provider catalogue | `providers.py` | Four voice engines (OpenAI GPT-Live, ElevenLabs Agents, Amazon Nova Sonic on Bedrock, cascaded Deepgram + Cartesia) and two carriers (Twilio, Telnyx), each with a capability matrix and an evidence level per capability |
+| Provider catalogue | `providers.py` | Six voice engines (OpenAI GPT-Live, Grok Voice, Gemini Live, ElevenLabs Agents, Amazon Nova Sonic on Bedrock, cascaded Deepgram + Cartesia) and two carriers (Twilio, Telnyx), each with a capability matrix and an evidence level per capability |
 | Contracts | `contracts.py` | `TelephonyProvider`, `VoiceSessionProvider`, one call-status vocabulary, normalized failure reasons, and the forward-only transition rule |
 | Tenant declaration | `spec.py` | `communications.yaml`: allowed providers, caller ids, calling hours, purposes, per-agent calling profiles |
 | Call gate | `gate.py` | One pure function: allow, deny, or require approval, with a reason. Every gap denies |
@@ -936,7 +936,7 @@ above and nothing else:
 - **Calls**: the call list with a detail row (carrier, recording consent, recording
   state, follow-up plan, emails). A call waiting for approval shows Approve and Reject; a
   live call shows End.
-- **Approvals**: follow-up plans (approved against the digest shown, so a plan that moved
+- **Approvals**: calls and meetings agents asked for, follow-up plans (approved against the digest shown, so a plan that moved
   on answers 409), field reviews, and emails agents wrote, with the full text an approver
   is approving.
 - **History**: the one timeline, with each finished call's cost.
@@ -945,4 +945,64 @@ above and nothing else:
 - **Delegations**: agent-to-agent handovers and their outcome.
 
 A refusal from the server (stale digest, opted-out contact, closed gate) is shown as the
-server's own message. Meeting requests have no tab yet: their routes ship with Phase 8.
+server's own message.
+
+## Phase 10: Grok Voice and Gemini Live on the phone
+
+The runtime can hold a live spoken conversation on the desktop, in the terminal and in a
+voice channel, through four models. Two of them, Grok Voice and Gemini Live, now also talk
+on phone calls, behind the same gate, consent, caps, approval, audit and budget as every
+other engine.
+
+```yaml
+communications:
+  voice_providers: [grok-live, gemini-live]
+  grok: { model: grok-voice-latest }       # optional: the engine's default otherwise
+  gemini: { model: gemini-3.8-live }       # optional
+  agents:
+    - agent: customer-support
+      voice: { primary: grok-live, fallbacks: [gemini-live], voice: ara, language: ar-EG }
+      max_call_seconds: 300                # 540 at most with gemini-live in the order
+```
+
+`XAI_API_KEY` and `GEMINI_API_KEY` go in the **gateway's** environment, never an agent's.
+Both engines need the media bridge, so `nova calls serve` starts it.
+
+| Piece | File | What it does |
+|---|---|---|
+| Shared relay | `live_relay.py` | the caller's audio in, the model's voice out, and every rule below |
+| Grok Voice | `grok_live.py` | phone audio passes through unconverted (`audio/pcmu`) |
+| Gemini Live | `gemini_live.py` | 16 kHz in, 24 kHz out, converted by `audio.py` |
+| What people say | `phrases.py` | opt-outs, recording consent, card talk, in English and Arabic |
+
+- **One tool**, `lookup_knowledge(question)`: the read-only, audited lookup. It is offered only
+  when the agent has knowledge, and any other tool call is refused.
+- **A voice name another vendor uses** falls back to the model's default, so failing over
+  never refuses a call over a voice.
+- **A model that drops mid-call** hands the call to the next engine, which is told what was
+  said so far. Someone who has opted out is never handed on: the call ends.
+- **Gemini calls stop at nine minutes**, because Google closes a connection after about ten.
+  A bundle that allows longer is refused when it loads.
+- **The wire contract follows the runtime's engines** (`speech/voice/`); a test fails if a
+  runtime update changes a model, a voice list or the session setup.
+
+### Fixed in the same change
+
+- Opt-outs, recording consent and the payment guard understood **English only**, and an
+  opt-out written with a typographic apostrophe was missed. They now read English and Arabic. A
+  market in another language needs its phrases added to `phrases.py` first.
+- "Not okay" and "not sure" were read as **consent to recording**, because they contain a yes-word.
+- A call whose engine dropped after it had connected was moved to the next engine, which the
+  gateway then turned away, leaving the caller in silence.
+- A caller hanging up while the bridge was sending was reported as an engine failure.
+- The dashboard's Approvals tab left out calls and meetings waiting for a person, and a
+  connected call had no End button.
+
+### Limits, stated plainly
+
+- **No live call has been placed** through either engine: both were exercised over real local
+  sockets against scripted models. The first real call is where voice quality and delay get
+  measured.
+- **Outbound only.** Nothing answers a customer who calls in.
+- The runtime's optional `telephony` skill dials straight from an agent with the agent's own
+  carrier keys. It passes none of the rules on this page, so do not enable it for agents.

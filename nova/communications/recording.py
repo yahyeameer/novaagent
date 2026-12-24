@@ -28,19 +28,21 @@ from datetime import timedelta
 from typing import Callable, Optional
 
 from nova.audit import new_correlation_id
+from nova.communications import phrases
 from nova.communications.contracts import AnswerPlan, CallStatus, ProviderError
 
 GRANTED, REFUSED, UNCLEAR = "granted", "refused", "unclear"
 
-_YES = ("no problem", "that's fine", "thats fine", "go ahead", "of course", "all right",
-        "you may", "you can", "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "fine",
-        "alright", "absolutely", "certainly", "allow")
-_NO = ("rather not", "do not", "don't", "dont", "not ok", "not okay", "no", "nope", "nah",
-       "refuse", "decline", "never", "stop")
-
-
 def _has(phrase: str, text: str) -> bool:
     return re.search(rf"(?<![\w']){re.escape(phrase)}(?![\w'])", text) is not None
+
+
+def _without(known: tuple[str, ...], text: str) -> tuple[str, bool]:
+    """``text`` with every phrase in ``known`` taken out, and whether there were any."""
+    found = [p for p in known if _has(p, text)]
+    for phrase in found:
+        text = re.sub(rf"(?<![\w']){re.escape(phrase)}(?![\w'])", " ", text)
+    return text, bool(found)
 
 
 def classify_consent(digits: str, speech: str) -> tuple[str, str]:
@@ -51,14 +53,12 @@ def classify_consent(digits: str, speech: str) -> tuple[str, str]:
         return GRANTED, "pressed 1"
     if digits == "2":
         return REFUSED, "pressed 2"
-    text = " ".join(re.sub(r"[^\w' ]", " ", (speech or "").lower()).split())
+    text = " ".join(re.sub(r"[^\w' ]", " ", phrases.plain(speech)).split())
     if not text:
         return UNCLEAR, f"pressed {digits}" if digits else "no answer"
-    yes = [p for p in _YES if _has(p, text)]
-    remainder = text
-    for phrase in yes:
-        remainder = re.sub(rf"(?<![\w']){re.escape(phrase)}(?![\w'])", " ", remainder)
-    no = any(_has(p, remainder) for p in _NO)
+    remainder, refused = _without(phrases.REFUSALS, text)
+    remainder, yes = _without(phrases.YES, remainder)
+    no = refused or any(_has(p, remainder) for p in phrases.NO)
     evidence = f'said "{speech.strip()[:120]}"'
     if yes and not no:
         return GRANTED, evidence
@@ -66,14 +66,6 @@ def classify_consent(digits: str, speech: str) -> tuple[str, str]:
         return REFUSED, evidence
     return UNCLEAR, evidence
 
-
-#: Card, bank and identity talk, or a run of eight or more digits however it is spaced.
-SENSITIVE = re.compile(
-    r"\b(card number|credit card|debit card|card details|long number on|cvv|cvc|"
-    r"security code|expir\w*|sort code|account number|routing number|pin|"
-    r"social security|bank details)\b|\d(?:[\s-]?\d){7,}",
-    re.IGNORECASE,
-)
 
 #: Seconds of conversation without sensitive talk before a paused recording resumes.
 RESUME_AFTER = 20.0
@@ -99,7 +91,7 @@ class PaymentGuard:
         action = None
         with self._lock:
             now = self._clock()
-            if SENSITIVE.search(text or ""):
+            if phrases.is_sensitive(text):
                 self._last = now
                 if not self._paused:
                     self._paused, action = True, self._pause

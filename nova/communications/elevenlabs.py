@@ -32,7 +32,8 @@ import time
 import urllib.parse
 from typing import Callable, Mapping, Optional
 
-from nova.communications.cascade import OPT_OUT, Connector
+from nova.communications import phrases
+from nova.communications.cascade import Connector
 from nova.communications.contracts import (
     CallHooks,
     MediaChannel,
@@ -262,7 +263,7 @@ class AgentCall:
             self._hooks.heard("caller", text)
         if self._hooks.said is not None:
             self._hooks.said("caller", text)
-        if not self.opted_out and OPT_OUT.search(text):
+        if not self.opted_out and phrases.asks_not_to_be_called(text):
             self.opted_out = True
             if self._hooks.opt_out is not None:
                 self._hooks.opt_out(text)

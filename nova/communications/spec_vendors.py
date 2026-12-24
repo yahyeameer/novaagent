@@ -8,10 +8,14 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from nova._fields import Doc
+from nova.communications.gemini_live import MAX_CALL_SECONDS as GEMINI_MAX_SECONDS
 from nova.errors import SpecError
 
 TELNYX = "telnyx"
 ELEVENLABS = "elevenlabs-agents"
+GROK = "grok-live"
+GEMINI = "gemini-live"
+_MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _AGENT_ID = re.compile(r"^agent_[A-Za-z0-9]{8,64}$")
 
 
@@ -21,6 +25,9 @@ class VendorSpec:
     elevenlabs_agent_id: str = ""
     #: ElevenLabs' regional API host, e.g. ``api.eu.residency.elevenlabs.io``. Empty: global.
     elevenlabs_host: str = ""
+    #: A speech model to use instead of the engine's default. Empty: the default.
+    grok_model: str = ""
+    gemini_model: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -29,11 +36,32 @@ class VendorSpec:
         if self.elevenlabs_agent_id:
             out["elevenlabs"] = {"agent_id": self.elevenlabs_agent_id,
                                  **({"host": self.elevenlabs_host} if self.elevenlabs_host else {})}
+        if self.grok_model:
+            out["grok"] = {"model": self.grok_model}
+        if self.gemini_model:
+            out["gemini"] = {"model": self.gemini_model}
         return out
 
 
+def _model(doc: Optional[Doc], key: str) -> str:
+    if doc is None:
+        return ""
+    model = doc.str_("model")
+    doc.reject_unknown()
+    if model and not _MODEL_ID.match(model):
+        raise SpecError(f"{model!r} is not a model id", field=f"communications.{key}.model",
+                        source=doc.source)
+    return model
+
+
+def longest_call(engines: tuple[str, ...]) -> tuple[int, str]:
+    """The longest call every one of these engines can hold, and which engine sets it."""
+    return (GEMINI_MAX_SECONDS, GEMINI) if GEMINI in engines else (3600, "")
+
+
 def parse_vendors(telnyx: Optional[Doc], elevenlabs: Optional[Doc], *, telephony: tuple,
-                  voice: tuple, source) -> VendorSpec:
+                  voice: tuple, source, grok: Optional[Doc] = None,
+                  gemini: Optional[Doc] = None) -> VendorSpec:
     connection = telnyx.str_("connection_id") if telnyx is not None else ""
     agent = elevenlabs.str_("agent_id") if elevenlabs is not None else ""
     host = elevenlabs.str_("host") if elevenlabs is not None else ""
@@ -50,4 +78,5 @@ def parse_vendors(telnyx: Optional[Doc], elevenlabs: Optional[Doc], *, telephony
         raise SpecError("must be an ElevenLabs API host, e.g. api.eu.residency.elevenlabs.io",
                         field="communications.elevenlabs.host", source=source)
     return VendorSpec(telnyx_connection_id=connection, elevenlabs_agent_id=agent,
-                      elevenlabs_host=host)
+                      elevenlabs_host=host, grok_model=_model(grok, "grok"),
+                      gemini_model=_model(gemini, "gemini"))

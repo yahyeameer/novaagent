@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone, UTC
 from typing import TYPE_CHECKING, Callable, Mapping, Optional
 
 from nova.audit import AuditLog, new_correlation_id
+from nova.communications import phrases
 from nova.communications.contracts import (
     Answerer,
     AnswerPlan,
@@ -62,7 +63,6 @@ if TYPE_CHECKING:
 
 
 #: Said while the call moves to the next engine, so the silence has a reason.
-FAILOVER_LINE = "One moment, please."
 #: An engine that failed this often within this window is passed over for new calls.
 ENGINE_FAILURES_TO_SKIP = 3
 ENGINE_WINDOW = timedelta(minutes=10)
@@ -536,12 +536,12 @@ class CallGateway:
         carrier = self.carriers.get(record.telephony)
         target = self._next_engine(profile, after=engine) if profile else ""
         correlation = new_correlation_id()
-        if target and carrier is not None and record.provider_call_ref and \
+        if profile and target and carrier is not None and record.provider_call_ref and \
                 not record.status.terminal and self.store.switch_engine(
                     call_id, from_engine=engine, to_engine=target, at=now):
             try:
                 carrier.redirect(record.provider_call_ref, AnswerPlan(
-                    say=FAILOVER_LINE, language=profile.voice.language,
+                    say=phrases.one_moment(profile.voice.language), language=profile.voice.language,
                     connect=self.voices[target].bridge_target(call_id, self.call_token(call_id))))
             except ProviderError as exc:
                 reason = f"{reason}; failover to {target} failed: {exc}"
@@ -560,11 +560,13 @@ class CallGateway:
     # -- voice sessions -----------------------------------------------------------------
 
     def _proves(self, record: Optional[CallRecord], call_id: str, token: str, engine_id: str) -> bool:
-        """Whether a claimed session is the one this call is waiting for."""
+        """Whether a claimed session is the one this call is waiting for: just answered, or
+        moved here after its first engine dropped, which leaves it connected to no session."""
         return (
             record is not None
             and hmac.compare_digest(token, self.call_token(call_id))
-            and record.status is CallStatus.ANSWERED
+            and (record.status is CallStatus.ANSWERED or
+                 record.status is CallStatus.SESSION_CONNECTED and not record.voice_session_id)
             and record.voice_engine == engine_id
         )
 
@@ -575,7 +577,8 @@ class CallGateway:
             call_id=record.call_id,
             tenant_id=self.store.tenant_id,
             agent=record.agent,
-            instructions=(purpose.instructions or purpose.description) if purpose else "",
+            instructions=((purpose.instructions or purpose.description) if purpose else "")
+            + phrases.so_far(self.store.turns(record.call_id)),
             voice=profile.voice.voice if profile else "",
             language=profile.voice.language if profile else "",
             delegation=delegation,

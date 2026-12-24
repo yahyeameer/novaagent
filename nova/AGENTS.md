@@ -89,8 +89,9 @@ checks (`delegation.py`), one metadata-only history across all of it (`history.p
 usage, cost and a hard monthly budget that counts calls on the line (`usage.py`), and
 mid-call engine failover through the carrier (`CallGateway.engine_failed`),
 a Telnyx Call Control carrier driven by command (`telnyx.py`; Ed25519 webhooks through
-`ed25519.py`, which alone may borrow `cryptography`) and ElevenLabs Agents over the media
-bridge (`elevenlabs.py`), a counts-only weekly digest (`insights.py`), email agents
+`ed25519.py`, which alone may borrow `cryptography`) and ElevenLabs Agents, Grok Voice and Gemini Live over
+the media bridge (`elevenlabs.py`; `grok_live.py` and `gemini_live.py` on `live_relay.py`), what callers say
+that the gateway must act on (`phrases.py`), a counts-only weekly digest (`insights.py`), email agents
 write themselves behind the email gate (`agent_email.py`) and replies matched by a
 signed reply address and handed back as untrusted text (`replies.py`),
 meetings agents book at a calendar provider behind the same kind of gate, found before

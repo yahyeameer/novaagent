@@ -25,7 +25,7 @@ from email.utils import parseaddr
 from typing import Optional
 
 from nova.audit import new_correlation_id
-from nova.communications.cascade import OPT_OUT
+from nova.communications.phrases import asks_not_to_be_called
 from nova.communications.followup_email import EMAIL_CHANNEL, replied_email_id
 from nova.communications.mail import InboundEmail
 
@@ -91,7 +91,7 @@ def handle(gateway, provider, announced: InboundEmail) -> str:
     said = f"{subject}\n{text}"
     outcome = "delivered"
     # "Unsubscribe" is about email; the call phrases left once it is taken out stop everything.
-    if OPT_OUT.search(UNSUBSCRIBE.sub(" ", said)):
+    if asks_not_to_be_called(UNSUBSCRIBE.sub(" ", said)):
         gateway.opt_out(contact.contact_id, reason="asked by email not to be contacted again",
                         source=f"email-reply:{announced.provider_ref}")
         outcome = "opted_out"

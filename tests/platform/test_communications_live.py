@@ -18,9 +18,9 @@ import pytest
 
 from nova.audit import AuditLog
 from nova.communications import CallGateway, CallStatus, CommsStore, Contact, parse_communications
+from nova.communications import phrases
 from nova.communications.answers import NOT_FOUND, index_search, knowledge_answerer
 from nova.communications.cascade import (
-    GOODBYE_AFTER_OPT_OUT,
     CascadedCall,
     DeepgramCartesiaVoice,
     Responder,
@@ -378,7 +378,7 @@ def test_a_cascaded_call_greets_answers_from_knowledge_yields_to_the_caller_and_
     wait_for(lambda: world.gateway.store.is_suppressed("c1"), "the opt-out")
     wait_for(lambda: world.carrier.ended, "the hang-up")
     goodbye = [json.loads(m) for m in world.channels["tts"].sent if "transcript" in json.loads(m)][-1]
-    assert goodbye["transcript"] == GOODBYE_AFTER_OPT_OUT
+    assert goodbye["transcript"] == phrases.goodbye()
 
     media.push({"event": "stop", "stop": {}})
     call.join(timeout=10)

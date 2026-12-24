@@ -125,6 +125,20 @@ def _tested(supported: bool) -> Capability:
     return Capability(supported=supported, verification=Verification.LOCAL_VALIDATED)
 
 
+def _live_model() -> dict[str, Capability]:
+    """A speech-to-speech model NOVA connects to directly, through ``live_relay.py``."""
+    return {
+        "speech_to_speech": _vendor(True),
+        "tool_calls": Capability(
+            supported=True, verification=Verification.LOCAL_VALIDATED,
+            note="read-only knowledge lookups; no actions mid-call"),
+        "barge_in": _tested(True),
+        "native_phone": _tested(False),
+        "audio_stays_in_tenant_cloud": _vendor(False),
+        "text_transcript": _tested(True),
+    }
+
+
 PROVIDERS: tuple[CommsProvider, ...] = (
     # -- voice engines -------------------------------------------------------------------
     CommsProvider(
@@ -170,6 +184,32 @@ PROVIDERS: tuple[CommsProvider, ...] = (
             "agent runs its own model: it must be set to ulaw_8000 in and out, allow prompt "
             "and voice overrides, and define a lookup_knowledge(question) client tool for "
             "company facts. Exercised against a scripted agent only."
+        ),
+    ),
+    CommsProvider(
+        id="grok-live",
+        kind=Kind.VOICE,
+        label="Grok Voice (xAI)",
+        capabilities=_live_model(),
+        verification=Verification.LOCAL_VALIDATED,
+        implementation="nova/communications/grok_live.py",
+        caveat=(
+            "Reached through the media bridge (Twilio or Telnyx streams the call); the phone's "
+            "audio passes through unconverted. Exercised against a scripted model only; no live "
+            "call has been placed."
+        ),
+    ),
+    CommsProvider(
+        id="gemini-live",
+        kind=Kind.VOICE,
+        label="Gemini Live (Google)",
+        capabilities=_live_model(),
+        verification=Verification.LOCAL_VALIDATED,
+        implementation="nova/communications/gemini_live.py",
+        caveat=(
+            "Reached through the media bridge (Twilio or Telnyx streams the call). Calls are "
+            "limited to nine minutes, because the vendor closes longer connections. Exercised "
+            "against a scripted model only; no live call has been placed."
         ),
     ),
     CommsProvider(

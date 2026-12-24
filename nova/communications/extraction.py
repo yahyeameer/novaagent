@@ -32,8 +32,9 @@ from typing import Any, Optional
 from nova.audit import new_correlation_id
 from nova.communications.actions import plan as propose
 from nova.communications.actions import schema_for
-from nova.communications.cascade import OPT_OUT, ChatResponder, Responder
+from nova.communications.cascade import ChatResponder, Responder
 from nova.communications.contracts import ProviderError
+from nova.communications.phrases import asks_not_to_be_called
 from nova.communications.spec import FieldSpec
 
 #: A run of seven or more digits, however spaced: card, account and phone numbers.
@@ -155,7 +156,7 @@ def extractor_from(spec, env) -> Optional[Responder]:
 
 def _honour_spoken_opt_outs(gateway, record, turns) -> bool:
     for speaker, text in turns:
-        if speaker == "caller" and OPT_OUT.search(text):
+        if speaker == "caller" and asks_not_to_be_called(text):
             if not gateway.store.is_suppressed(record.contact_id):
                 gateway.opt_out(record.contact_id, reason="asked on the call not to be called again",
                                 source=f"call:{record.call_id}")
