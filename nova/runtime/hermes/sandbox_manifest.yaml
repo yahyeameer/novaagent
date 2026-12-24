@@ -1,0 +1,9 @@
+name: nova-sandbox
+version: 1.0.0
+description: >-
+  NOVA Sandbox. Runs this agent's commands in the tenant's own Amazon Bedrock AgentCore Code
+  Interpreter instead of on the host. Refuses any sandbox that is not this tenant's, and never
+  falls back to the host. Installed and maintained by NOVA; edits here are overwritten on the
+  next apply.
+author: NOVA
+kind: standalone

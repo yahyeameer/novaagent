@@ -932,6 +932,7 @@ def _deploy(args) -> int:
         infrastructure=deployment.infrastructure,
         integrations=deployment.integrations,
         known_agents=[spec.id for spec in bundle.agents],
+        sandbox=deployment.sandbox.to_tfvars(),
     )
 
     if args.json:

@@ -114,6 +114,14 @@ class HermesPaths:
         """This agent's calling grant and signing key, read by the calling plugin."""
         return self.profile_dir(agent_id) / "nova-calling.json"
 
+    def sandbox_plugin_dir(self, agent_id: str) -> Path:
+        """The sandbox backend, installed only when the deployment declares one."""
+        return self.profile_dir(agent_id) / "plugins" / "nova-sandbox"
+
+    def sandbox_config_path(self, agent_id: str) -> Path:
+        """Which sandbox this agent runs code in, read by the sandbox plugin."""
+        return self.profile_dir(agent_id) / "nova-sandbox.json"
+
     def knowledge_config_path(self, agent_id: str) -> Path:
         """Which corpora this agent may search, read by the knowledge plugin."""
         return self.profile_dir(agent_id) / "nova-knowledge.json"

@@ -146,13 +146,15 @@ class HermesRuntime(AgentRuntime):
             tenant_id=audit.tenant_id,
             audit_log=audit.path,
         )
+        sandbox = _materialize.build_sandbox_config(
+            spec, deployment.sandbox, tenant_id=self.tenant_id)
         if dry_run:
             # A dry run changes nothing, so it is not a model-visible change. It is
             # still recorded: knowing what an operator previewed is useful during an
             # incident, and a plain record() carries no intent/commit pair.
             result = _materialize.materialize(
                 spec, self.paths, identity=identity, policy=policy, knowledge=grant,
-                calling=calling,
+                calling=calling, sandbox=sandbox,
                 provider=resolved, runtime_config=runtime_config,
                 tenant_id=self.tenant_id, dry_run=True,
             )
@@ -181,7 +183,7 @@ class HermesRuntime(AgentRuntime):
         ) as outcome:
             result = _materialize.materialize(
                 spec, self.paths, identity=identity, policy=policy, knowledge=grant,
-                calling=calling,
+                calling=calling, sandbox=sandbox,
                 provider=resolved, runtime_config=runtime_config,
                 tenant_id=self.tenant_id, dry_run=False,
             )
@@ -348,6 +350,14 @@ class HermesRuntime(AgentRuntime):
             warnings = [*warnings, (
                 f"a backup model cannot be used until {', '.join(backups.missing)} is in "
                 f"{backups.env_file}"
+            )]
+        if deployment.sandbox.declared and not deployment.sandbox.code_interpreter_id:
+            # Not a missing variable, so not in ``missing``: the agent answers, and refuses
+            # every command until the sandbox exists.
+            warnings = [*warnings, (
+                "this agent cannot run commands yet: the sandbox has no id. Create it with "
+                "deploy/aws, then put the code_sandbox_id output in deployment.yaml as "
+                "sandbox.code_interpreter_id and apply again"
             )]
         report["warnings"] = warnings
         report["provider"] = resolved.to_dict()

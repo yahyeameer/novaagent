@@ -140,6 +140,26 @@ variable "bedrock_inference_profile_arns" {
 }
 
 # ---------------------------------------------------------------------------
+# Code sandbox. Off unless the tenant bundle declares one.
+# ---------------------------------------------------------------------------
+
+variable "code_sandbox_enabled" {
+  description = <<-EOT
+    Create an Amazon Bedrock AgentCore Code Interpreter for this tenant alone, and let the
+    runtime use it. Agents then run commands there instead of on the instance. AWS bills for
+    it by use, and it is not offered in every region.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "code_sandbox_internet" {
+  description = "Let code in the sandbox reach the public internet. Off, it can reach Amazon S3 only."
+  type        = bool
+  default     = false
+}
+
+# ---------------------------------------------------------------------------
 # Secrets. NOVA names credentials; it never holds them. This is where the names
 # are allowed to resolve to values.
 # ---------------------------------------------------------------------------

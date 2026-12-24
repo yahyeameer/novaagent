@@ -78,6 +78,18 @@ data "aws_iam_policy_document" "runtime_boundary" {
     }
   }
 
+  # Named, not "*": the other tenants' sandboxes may be in the same account.
+  dynamic "statement" {
+    for_each = var.code_sandbox_enabled ? [1] : []
+
+    content {
+      sid       = "CodeSandboxCeiling"
+      effect    = "Allow"
+      actions   = local.code_sandbox_actions
+      resources = local.code_sandbox_arns
+    }
+  }
+
   # The refusal that survives every future edit. A role that cannot change IAM cannot
   # grant itself anything, whatever is attached to it later.
   statement {
@@ -155,6 +167,17 @@ data "aws_iam_policy_document" "runtime" {
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [local.kms_key_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.code_sandbox_enabled ? [1] : []
+
+    content {
+      sid       = "RunCodeInItsOwnSandbox"
+      effect    = "Allow"
+      actions   = local.code_sandbox_actions
+      resources = local.code_sandbox_arns
+    }
   }
 
   # Exactly the integration roles declared for this tenant, named one by one. This is

@@ -72,6 +72,18 @@ infrastructure:
   secret_prefix: nova/acme/
 
 # ---------------------------------------------------------------------------
+# Where agents run commands and code. Absent, as here, they run where the agents run, on any
+# server. This block moves them into a private AWS sandbox that only this tenant can use.
+# It needs an AWS account but not an AWS server. See docs/platform/AWS_SANDBOX.md.
+#
+#   sandbox:
+#     provider: aws-agentcore
+#     region: eu-west-1                              # default: infrastructure.region
+#     code_interpreter_id: nova_acme-xxxxxxxxxx      # terraform output code_sandbox_id
+#     internet: false                                # true lets sandboxed code go online
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # Everything the agents can reach outside the runtime. Each becomes one IAM role,
 # assumed by the runtime role and by nothing else.
 #

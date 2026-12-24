@@ -177,6 +177,7 @@ def load_bundle(root: Path | str, *, env: Optional[Mapping[str, str]] = None) ->
     objectives = load_objectives(root, env=env)
     automations = load_automations(root, env=env)
     deployment = load_deployment(root, env=env)
+    deployment.sandbox.check_tenant(organization.tenant_id)
     channels = load_channels(root, env=env)
     communications = load_communications(root, env=env)
 
