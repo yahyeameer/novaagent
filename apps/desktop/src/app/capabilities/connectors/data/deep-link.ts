@@ -36,10 +36,10 @@ export async function resumeAccountConnect(opId: string, navigate: (to: string) 
     return true
   }
 
-  navigate(connectorRoute(operation.connectors[0] ?? ''))
+  navigate(operation.returnRoute ?? connectorRoute(operation.connectors[0] ?? ''))
 
   try {
-    await wakeAccountOperation(operation.scope, opId)
+    await wakeAccountOperation(operation.owner?.route ?? operation.scope, opId)
   } catch {
     // The operation can settle and leave the live registry between the link and this RPC.
   }
