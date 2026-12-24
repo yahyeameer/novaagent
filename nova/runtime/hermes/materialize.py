@@ -19,23 +19,25 @@ so a crash leaves either the old file or the new one, never half of either.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import yaml
 
 from nova.errors import RuntimeAdapterError
-from nova.policy import CompiledPolicy, agent_digest
+from nova.policy import DENY, CompiledPolicy, agent_digest, decide
 from nova.runtime.base import MaterializeResult
 from nova.runtime.hermes.paths import HermesPaths
 from nova.knowledge.sources import KnowledgeCatalog
 from nova.runtime.hermes import provider as _provider
 from nova.spec.deployment import ProviderSpec
 from nova.spec import AgentSpec, IdentitySpec
+from nova.spec.agent import DelegationLimits
 
 #: Filenames inside a profile that belong to the customer or the runtime. NOVA never
 #: creates, modifies or deletes these. Mirrors the runtime's own user-owned exclusions.
@@ -100,6 +102,9 @@ class Provenance:
     #: The tenant this profile belongs to. Empty means the profile predates tenant
     #: stamping; see :func:`check_tenant` for why that is adopted rather than refused.
     tenant_id: str = ""
+    #: Fingerprint of every file as written; see :func:`_written_digest`. Empty on a marker
+    #: from before it was recorded, which rewrites the profile once.
+    written: str = ""
 
     @classmethod
     def read(cls, path: Path) -> Optional[Provenance]:
@@ -118,6 +123,7 @@ class Provenance:
             digest=str(data.get("digest", "")),
             nova_version=str(data.get("nova_version", "")),
             tenant_id=str(data.get("tenant_id", "")),
+            written=str(data.get("written", "")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -127,6 +133,7 @@ class Provenance:
             "digest": self.digest,
             "nova_version": self.nova_version,
             "tenant_id": self.tenant_id,
+            "written": self.written,
             "_comment": (
                 "Written by NOVA. This file marks the profile as NOVA-managed and records "
                 "which tenant owns it; deleting it makes NOVA refuse to update the profile."
@@ -306,6 +313,36 @@ def extension_sections(
     return servers, plugins, problems
 
 
+def delegation_section(delegation: DelegationLimits) -> dict[str, Any]:
+    """The runtime's ``delegation`` block.
+
+    ``agent/subagents/config.py::_load_config`` reads it through ``load_config_readonly()``,
+    which follows HERMES_HOME and therefore the profile.
+    """
+    section: dict[str, Any] = {}
+    if delegation.max_concurrent_children is not None:
+        section["max_concurrent_children"] = delegation.max_concurrent_children
+    if delegation.max_depth is not None:
+        section["max_spawn_depth"] = delegation.max_depth
+    # Always written: the runtime's own default became "unlimited" in 1.0, and an agent
+    # whose spec says nothing about subagents must not gain an uncapped bill by upgrade.
+    section["max_iterations"] = (
+        DEFAULT_CHILD_TURNS if delegation.max_child_turns is None else delegation.max_child_turns
+    )
+    if delegation.child_timeout_seconds is not None:
+        section["child_timeout_seconds"] = delegation.child_timeout_seconds
+    if delegation.orchestrator_enabled is not None:
+        section["orchestrator_enabled"] = delegation.orchestrator_enabled
+    if delegation.auto_resume is not None:
+        # agent/subagents/auto_resume.py::enabled, ticked by the gateway serving this agent.
+        section["auto_resume"] = delegation.auto_resume
+    if delegation.auto_resume_deadline_minutes is not None:
+        section["auto_resume_deadline_minutes"] = (
+            delegation.auto_resume_deadline_minutes
+        )
+    return section
+
+
 def build_config(
     spec: AgentSpec,
     *,
@@ -364,8 +401,8 @@ def build_config(
     resolved = provider if provider is not None else spec.model.deployment
     provider_config, _ = _provider.build_provider_config(resolved)
     for key, value in provider_config.items():
-        if key == "model" and isinstance(config.get("model"), dict):
-            config["model"] = {**config["model"], **value}
+        if isinstance(value, dict) and isinstance(config.get(key), dict):
+            config[key] = {**config[key], **value}
         else:
             config[key] = value
 
@@ -392,24 +429,7 @@ def build_config(
     if agent_section:
         config["agent"] = agent_section
 
-    # agent/subagents/config.py::_load_config reads this block through
-    # load_config_readonly(), which follows HERMES_HOME and therefore the profile.
-    delegation = spec.limits.delegation
-    delegation_section: dict[str, Any] = {}
-    if delegation.max_concurrent_children is not None:
-        delegation_section["max_concurrent_children"] = delegation.max_concurrent_children
-    if delegation.max_depth is not None:
-        delegation_section["max_spawn_depth"] = delegation.max_depth
-    # Always written: the runtime's own default became "unlimited" in 1.0, and an agent
-    # whose spec says nothing about subagents must not gain an uncapped bill by upgrade.
-    delegation_section["max_iterations"] = (
-        DEFAULT_CHILD_TURNS if delegation.max_child_turns is None else delegation.max_child_turns
-    )
-    if delegation.child_timeout_seconds is not None:
-        delegation_section["child_timeout_seconds"] = delegation.child_timeout_seconds
-    if delegation.orchestrator_enabled is not None:
-        delegation_section["orchestrator_enabled"] = delegation.orchestrator_enabled
-    config["delegation"] = delegation_section
+    config["delegation"] = delegation_section(spec.limits.delegation)
 
     # Tool DENIALS compile to the runtime's own unconditional deny list, which is
     # evaluated before any bypass mode. That is the strongest expression available
@@ -461,9 +481,23 @@ def build_config(
     return config
 
 
-def warnings_for(spec: AgentSpec) -> list[str]:
+#: The runtime's tool for starting a subagent.
+DELEGATION_TOOL = "delegate_task"
+
+
+def warnings_for(spec: AgentSpec, policy: Optional[CompiledPolicy] = None) -> list[str]:
     """Honest reporting of what this adapter records but does not yet enforce."""
     notes: list[str] = []
+    if spec.limits.delegation.auto_resume and policy is not None:
+        decision = decide(policy.document, DELEGATION_TOOL)
+        if decision.effect == DENY:
+            # Set, compiled, read by the runtime, and never once used: the agent has no
+            # helpers to resume because its policy refuses to let it start one.
+            notes.append(
+                f"auto_resume is on, but this agent's policy refuses {DELEGATION_TOOL}, so it "
+                f"has no helpers to continue. Add {DELEGATION_TOOL} to its tools.allow, or turn "
+                "auto_resume off"
+            )
     if spec.tools.toolsets or spec.tools.allow:
         notes.append(
             "positive tool scoping (toolsets/allow) is recorded but not yet enforced by the "
@@ -670,7 +704,6 @@ def plan_writes(
     writes = {
         paths.config_path(spec.id): config_text,
         paths.persona_path(spec.id): build_persona(spec, identity, knowledge),
-        paths.provenance_path(spec.id): json.dumps(provenance.to_dict(), indent=2) + "\n",
     }
 
     # The enforcement plugin is installed ONLY when the tenant declares a policy. Without
@@ -705,7 +738,28 @@ def plan_writes(
         writes[calling_dir / "plugin.yaml"] = CALLING_MANIFEST.read_text(encoding="utf-8")
         writes[calling_dir / "__init__.py"] = CALLING_ENTRY.read_text(encoding="utf-8")
 
+    provenance = replace(provenance, written=_written_digest(writes, paths.profile_dir(spec.id)))
+    writes[paths.provenance_path(spec.id)] = json.dumps(provenance.to_dict(), indent=2) + "\n"
     return writes
+
+
+def _written_digest(writes: Mapping[Path, str], profile_dir: Path) -> str:
+    """Fingerprint of what NOVA would write, the marker itself excluded.
+
+    The agent digest answers "is this the same agent?" and leaves deployment out on
+    purpose. It cannot also answer "is this file up to date?": a new provider in
+    ``deployment.yaml``, a renamed product, or a newer NOVA compiling a safer default all
+    leave the agent the same and its files stale. Without this, such an apply reported
+    "unchanged" and the agent kept running on the old model.
+
+    Compared with the marker, not with the files on disk: the runtime may add its own keys
+    to ``config.yaml``, and that is not a reason to rewrite it on every apply.
+    """
+    canonical = json.dumps(
+        {path.relative_to(profile_dir).as_posix(): text for path, text in writes.items()},
+        sort_keys=True,
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _nova_version() -> str:
@@ -764,7 +818,10 @@ def materialize(
     # the profile's ownership record did change.
     needs_tenant_stamp = bool(tenant_id) and existing is not None and not existing.tenant_id
 
-    if existing is not None and existing.digest == digest and not created:
+    planned = json.loads(writes[provenance_path])["written"]
+    stale = existing is not None and existing.written != planned
+
+    if existing is not None and existing.digest == digest and not created and not stale:
         # Still verify the files are actually present: a deleted SOUL.md with a stale
         # marker would otherwise be reported as up to date.
         if all(path.is_file() for path in writes) and not needs_tenant_stamp:
@@ -782,7 +839,7 @@ def materialize(
             # gets missed.
             warnings.append("provenance was current but files were missing; rewriting")
 
-    warnings.extend(warnings_for(spec))
+    warnings.extend(warnings_for(spec, policy))
     if policy is not None:
         warnings.extend(policy.warnings)
 

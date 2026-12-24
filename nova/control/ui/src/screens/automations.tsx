@@ -11,6 +11,7 @@ import type { Loaded } from "@/lib/api";
 import type {
   Automation, AutomationGovernance, AutomationsPayload, SchedulerHealth,
 } from "./types";
+import { IF_MISSED_OPTIONS } from "./types";
 
 /** An ISO instant in the future, read the way a person reads a calendar. */
 function until(iso?: string | null): string {
@@ -84,7 +85,7 @@ function CreateAutomation({
 }) {
   const [form, setForm] = React.useState({
     id: "", title: "", agent: agents[0]?.id ?? "",
-    schedule: "", objective: "", reason: "",
+    schedule: "", objective: "", reason: "", if_missed: "",
   });
   const [busy, setBusy] = React.useState(false);
   const [failure, setFailure] = React.useState("");
@@ -104,6 +105,7 @@ function CreateAutomation({
         agent: form.agent,
         schedule: form.schedule.trim(),
         objective: form.objective.trim(),
+        ...(form.if_missed ? { if_missed: form.if_missed } : {}),
         ...(form.reason.trim() ? { reason: form.reason.trim() } : {}),
       });
       onCreated();
@@ -154,6 +156,14 @@ function CreateAutomation({
             <input id="a-schedule" required value={form.schedule} onChange={set("schedule")}
               placeholder="every day at 07:00" className={field} />
           </div>
+          <div>
+            <label className={label} htmlFor="a-missed">If a run is missed</label>
+            <select id="a-missed" value={form.if_missed} onChange={set("if_missed")} className={field}>
+              {IF_MISSED_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div>
           <label className={label} htmlFor="a-objective">Objective</label>
@@ -191,22 +201,94 @@ function CreateAutomation({
   );
 }
 
+/** Name, timing and missed runs. Mounted only while open, so it always starts from what the
+ *  runtime holds. */
+function EditAutomation({
+  automation, busy, onUpdate, onDone,
+}: {
+  automation: Automation;
+  busy: boolean;
+  onUpdate: (updates: { name?: string; schedule?: string; if_missed?: string }) => Promise<void>;
+  onDone: () => void;
+}) {
+  const [draftName, setDraftName] = React.useState(automation.name);
+  const [draftWhen, setDraftWhen] = React.useState(automation.schedule_display);
+  const [draftMissed, setDraftMissed] = React.useState(automation.if_missed ?? "");
+  // Only what changed is sent. Re-sending an untouched schedule would make the runtime
+  // parse it again and move the next run.
+  const updates = {
+    ...(draftName !== automation.name ? { name: draftName } : {}),
+    ...(draftWhen !== automation.schedule_display ? { schedule: draftWhen } : {}),
+    ...(draftMissed !== (automation.if_missed ?? "") ? { if_missed: draftMissed } : {}),
+  };
+  const dirty = Object.keys(updates).length > 0;
+  return (
+    <div className="border-glass-border mt-3 space-y-3 rounded-lg border p-3">
+      <p className="text-ink-faint text-[11.5px] leading-relaxed">
+        Name, timing and missed runs only. What this automation <i>does</i> passed the compiler when it
+        was declared; changing that means declaring a new one, so it goes through those
+        checks again rather than around them.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-ink mb-1 block text-[12px] font-medium">Name</span>
+          <input
+            type="text" value={draftName} onChange={(e) => setDraftName(e.target.value)}
+            className="border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border px-3 py-2 text-[12.5px] outline-none focus-visible:ring-2"
+          />
+        </label>
+        <label className="block">
+          <span className="text-ink mb-1 block text-[12px] font-medium">When</span>
+          <input
+            type="text" value={draftWhen} onChange={(e) => setDraftWhen(e.target.value)}
+            className="border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border px-3 py-2 font-mono text-[12.5px] outline-none focus-visible:ring-2"
+          />
+        </label>
+        <label className="block">
+          <span className="text-ink mb-1 block text-[12px] font-medium">If a run is missed</span>
+          <select
+            value={draftMissed} onChange={(e) => setDraftMissed(e.target.value)}
+            className="border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border px-3 py-2 text-[12.5px] outline-none focus-visible:ring-2"
+          >
+            {IF_MISSED_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button" disabled={!dirty || busy}
+          onClick={async () => {
+            await onUpdate(updates);
+            onDone();
+          }}
+          className="glass-solid text-ink rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40"
+        >
+          {busy ? "Updating…" : "Update schedule"}
+        </button>
+        {dirty ? <span className="text-waiting text-[11.5px]">Unsaved changes</span> : null}
+        <span className="text-ink-faint text-[11.5px]">
+          The runtime's own parser validates the timing before anything is written.
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function AutomationCard({
   automation, governance, onDecide, onUpdate, onOpenAgent, busy,
 }: {
   automation: Automation;
   governance?: AutomationGovernance;
   onDecide: (action: "pause" | "resume" | "delete") => void;
-  onUpdate: (updates: { name?: string; schedule?: string }) => Promise<void>;
+  onUpdate: (updates: { name?: string; schedule?: string; if_missed?: string }) => Promise<void>;
   onOpenAgent?: (agentId: string) => void;
   busy: boolean;
 }) {
   const paused = !automation.enabled;
   const [confirming, setConfirming] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
-  const [draftName, setDraftName] = React.useState(automation.name);
-  const [draftWhen, setDraftWhen] = React.useState(automation.schedule_display);
-  const dirty = draftName !== automation.name || draftWhen !== automation.schedule_display;
   // Declared and verified are different facts. A schedule the runtime holds is a
   // declaration; an execution row is the only evidence anything ran.
   const everRan = Boolean(automation.last_run_at) || automation.runs.length > 0;
@@ -282,6 +364,11 @@ function AutomationCard({
         </div>
       </dl>
 
+      {automation.if_missed ? (
+        <p className="text-ink-muted mt-2 text-[11.5px]">
+          If missed: {automation.if_missed === "skip" ? "wait for the next time" : "run once, late"}
+        </p>
+      ) : null}
       {automation.paused_reason ? (
         <p className="text-ink-muted mt-2 text-[11.5px]">Paused: {automation.paused_reason}</p>
       ) : null}
@@ -387,7 +474,7 @@ function AutomationCard({
           <button
             type="button"
             disabled={busy}
-            onClick={() => { setEditing((e) => !e); setDraftName(automation.name); setDraftWhen(automation.schedule_display); }}
+            onClick={() => setEditing((e) => !e)}
             aria-label={`Edit ${automation.name}`}
             className="interactive text-ink-faint hover:text-ink rounded-lg p-1.5 transition-colors disabled:opacity-50"
           >
@@ -406,45 +493,9 @@ function AutomationCard({
       )}
 
       {editing ? (
-        <div className="border-glass-border mt-3 space-y-3 rounded-lg border p-3">
-          <p className="text-ink-faint text-[11.5px] leading-relaxed">
-            Name and timing only. What this automation <i>does</i> passed the compiler when it
-            was declared; changing that means declaring a new one, so it goes through those
-            checks again rather than around them.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="text-ink mb-1 block text-[12px] font-medium">Name</span>
-              <input
-                type="text" value={draftName} onChange={(e) => setDraftName(e.target.value)}
-                className="border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border px-3 py-2 text-[12.5px] outline-none focus-visible:ring-2"
-              />
-            </label>
-            <label className="block">
-              <span className="text-ink mb-1 block text-[12px] font-medium">When</span>
-              <input
-                type="text" value={draftWhen} onChange={(e) => setDraftWhen(e.target.value)}
-                className="border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border px-3 py-2 font-mono text-[12.5px] outline-none focus-visible:ring-2"
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button" disabled={!dirty || busy}
-              onClick={async () => {
-                await onUpdate({ name: draftName, schedule: draftWhen });
-                setEditing(false);
-              }}
-              className="glass-solid text-ink rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40"
-            >
-              {busy ? "Updating…" : "Update schedule"}
-            </button>
-            {dirty ? <span className="text-waiting text-[11.5px]">Unsaved changes</span> : null}
-            <span className="text-ink-faint text-[11.5px]">
-              The runtime's own parser validates the timing before anything is written.
-            </span>
-          </div>
-        </div>
+        <EditAutomation
+          automation={automation} busy={busy} onUpdate={onUpdate} onDone={() => setEditing(false)}
+        />
       ) : null}
     </GlassCard>
   );

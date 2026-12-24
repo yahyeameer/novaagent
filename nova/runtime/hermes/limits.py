@@ -84,6 +84,28 @@ LIMIT_FACTS: tuple[LimitFact, ...] = (
         verified_at="agent/subagents/config.py:_get_orchestrator_enabled",
     ),
     LimitFact(
+        key="delegation.auto_resume",
+        enforcement=SOFT_ADVISORY,
+        summary=(
+            "Continues a subagent that a restart, a crash or a rate limit stopped, at most "
+            "twice. NOT a limit: it spends tokens with nobody watching. Applies to agents "
+            "served by a running gateway, not to a one-task worker, which the dispatcher "
+            "already restarts."
+        ),
+        compiles_to="delegation.auto_resume",
+        verified_at="agent/subagents/auto_resume.py:enabled",
+    ),
+    LimitFact(
+        key="delegation.auto_resume_deadline_minutes",
+        enforcement=HARD_PREEMPTIVE,
+        summary=(
+            "Nothing is resumed once this long has passed since the subagent first "
+            "stopped. Counts from the stop, and does not end a resume already running."
+        ),
+        compiles_to="delegation.auto_resume_deadline_minutes",
+        verified_at="agent/subagents/auto_resume.py:_deadline_s",
+    ),
+    LimitFact(
         key="soft_wrapup_after_seconds",
         enforcement=SOFT_ADVISORY,
         summary=(

@@ -58,8 +58,15 @@ SECRET_KEY_MARKERS = ("key", "secret", "token", "password", "credential", "passw
 #: Refused rather than merged, because the failure would be invisible in exactly the review
 #: that was supposed to catch it.
 RESERVED_CONFIG_KEYS = frozenset(
-    {"plugins", "approvals", "agent", "delegation", "kanban", "nova", "model", "custom_providers"}
+    {
+        "plugins", "approvals", "agent", "delegation", "kanban", "nova", "model",
+        "custom_providers", "fallback_providers", "fallback_model",
+    }
 )
+
+#: Longest backup list accepted. Each entry is one more model tried, in order, while a
+#: customer waits; past a handful the list hides an outage rather than surviving one.
+MAX_BACKUPS = 5
 
 
 #: Prefixes that are credentials by construction. An AWS access key id is the case that
@@ -146,6 +153,9 @@ class ProviderSpec:
     context_window: Optional[int] = None
     #: Region, for providers that are regional. Carried opaquely.
     region: str = ""
+    #: Models to try, in order, when this one fails. ``None`` means "not stated here", which
+    #: an override reads as *inherit*; an empty tuple means "none, on purpose".
+    backups: Optional[tuple[ProviderSpec, ...]] = None
 
     @property
     def declared(self) -> bool:
@@ -183,7 +193,52 @@ class ProviderSpec:
                 else self.context_window
             ),
             region=override.region or self.region,
+            backups=self._merged_backups(override),
         )
+
+    def _merged_backups(self, override: ProviderSpec) -> Optional[tuple[ProviderSpec, ...]]:
+        """The agent's own backups, or the tenant's when it is still on the tenant's route.
+
+        An agent that names a different provider or endpoint does **not** inherit. Pinning
+        one agent to ``bedrock`` is how a customer keeps its data in their own account, and
+        a tenant-wide OpenRouter backup would quietly send that data out on the first
+        outage. Such an agent states its own ``backups`` or has none.
+        """
+        if override.backups is not None:
+            return override.backups
+        rerouted = (override.provider and override.provider != self.provider) or (
+            override.endpoint and override.endpoint != self.endpoint
+        )
+        return None if rerouted else self.backups
+
+    def resolved_backups(self) -> tuple[ProviderSpec, ...]:
+        """Each backup as a complete route, in the order it is tried.
+
+        A backup that names no provider is another model at the same one, so it takes the
+        primary's endpoint and credential. One that names a different provider takes
+        nothing: sending this provider's key to that provider would be a leak. The primary
+        itself, and repeats, are dropped, since retrying what just failed is not a backup.
+        """
+        routes: list[ProviderSpec] = []
+        seen = {(self.provider, self.model, self.endpoint)}
+        for backup in self.backups or ():
+            if not backup.provider or backup.provider == self.provider:
+                route = ProviderSpec(
+                    provider=self.provider,
+                    model=backup.model,
+                    endpoint=backup.endpoint or self.endpoint,
+                    api_key_env=backup.api_key_env or self.api_key_env,
+                )
+            else:
+                route = ProviderSpec(
+                    provider=backup.provider, model=backup.model,
+                    endpoint=backup.endpoint, api_key_env=backup.api_key_env,
+                )
+            key = (route.provider, route.model, route.endpoint)
+            if key not in seen:
+                seen.add(key)
+                routes.append(route)
+        return tuple(routes)
 
     @classmethod
     def parse(cls, doc: Optional[Doc], *, prefix: str = "") -> ProviderSpec:
@@ -204,6 +259,7 @@ class ProviderSpec:
             ),
             context_window=doc.int_("context_window", minimum=1),
             region=doc.str_("region", expand=False),
+            backups=parse_backups(doc, field=f"{prefix}backups"),
         )
         doc.reject_unknown()
         return spec
@@ -218,7 +274,51 @@ class ProviderSpec:
                 out[key] = value
         if self.context_window is not None:
             out["context_window"] = self.context_window
+        if self.backups is not None:
+            out["backups"] = [backup.to_dict() for backup in self.backups]
         return out
+
+
+def parse_backups(doc: Doc, *, field: str) -> Optional[tuple[ProviderSpec, ...]]:
+    """The ``backups`` list of a provider block, or ``None`` when it is not stated.
+
+    Shared by ``deployment.yaml`` and an agent's ``model:`` block, so a backup means the
+    same thing in both.
+    """
+    raw = doc._raw("backups")
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)):
+        raise SpecError(
+            "must be a list of models to try in order, each with at least a model",
+            field=field, source=doc.source,
+        )
+    if len(raw) > MAX_BACKUPS:
+        raise SpecError(
+            f"lists {len(raw)} backups; at most {MAX_BACKUPS} are tried",
+            field=field, source=doc.source,
+        )
+    backups: list[ProviderSpec] = []
+    for index, item in enumerate(raw):
+        where = f"{field}[{index}]"
+        if not isinstance(item, Mapping):
+            raise SpecError(
+                "must be a mapping such as {model: vendor/model-name}",
+                field=where, source=doc.source,
+            )
+        entry = Doc(item, source=doc.source, env=doc._env, prefix=where)
+        backup = ProviderSpec(
+            provider=entry.str_("provider"),
+            model=entry.str_("model", required=True),
+            endpoint=entry.str_("endpoint", expand=False),
+            api_key_env=check_not_a_secret(
+                entry.str_("api_key_env", expand=False),
+                field=f"{where}.api_key_env", source=doc.source,
+            ),
+        )
+        entry.reject_unknown()
+        backups.append(backup)
+    return tuple(backups)
 
 
 @dataclass(frozen=True)

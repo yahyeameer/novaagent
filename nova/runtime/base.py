@@ -307,6 +307,8 @@ class AutomationView:
     failure_streak: int = 0
     paused_reason: str = ""
     created_at: Optional[str] = None
+    #: ``run_once``, ``skip``, or empty for the runtime's own rule.
+    if_missed: str = ""
     runs: tuple[AutomationRunView, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
@@ -326,6 +328,7 @@ class AutomationView:
             "failure_streak": self.failure_streak,
             "paused_reason": self.paused_reason,
             "created_at": self.created_at,
+            "if_missed": self.if_missed,
             "runs": [
                 {
                     "run_id": r.run_id, "status": r.status, "claimed_at": r.claimed_at,
@@ -651,6 +654,10 @@ class AgentRuntime(ABC):
 
     #: Short stable identifier, e.g. ``"hermes"``.
     name: str = ""
+
+    #: The tool an agent calls to start a subagent, so a screen can say when policy refuses
+    #: it. Empty when the runtime has none.
+    delegation_tool: str = ""
 
     @property
     @abstractmethod

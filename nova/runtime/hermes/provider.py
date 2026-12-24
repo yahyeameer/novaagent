@@ -129,10 +129,103 @@ def build_provider_config(provider: ProviderSpec) -> tuple[dict[str, Any], list[
         model_section["provider"] = provider.provider
     if provider.region:
         model_section["region"] = provider.region
+        if provider.provider == "bedrock":
+            # The key the runtime reads (``agent/bedrock_adapter.py::
+            # resolve_bedrock_runtime_region``). ``model.region`` alone is ignored, and the
+            # call goes to whatever AWS_REGION says instead.
+            config["bedrock"] = {"region": provider.region}
     if model_section:
         config["model"] = model_section
 
+    chain, customs, backup_warnings = _build_backups(provider, config.get("custom_providers", []))
+    if chain:
+        config["fallback_providers"] = chain
+    if customs:
+        config["custom_providers"] = customs
+    warnings.extend(backup_warnings)
+
     return config, warnings
+
+
+def _build_backups(
+    provider: ProviderSpec, customs: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """``(fallback_providers, custom_providers, warnings)`` for the declared backups.
+
+    The runtime walks ``fallback_providers`` in order when the active model fails: on a
+    missing or rejected credential before the first request
+    (``hermes_cli/runtime_provider.py::resolve_runtime_with_fallback``) and on errors,
+    limits and outages during one (``agent/chat_completion_helpers.py::
+    try_activate_fallback``). It returns to the primary by itself on a later turn.
+    """
+    chain: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    customs = [dict(entry) for entry in customs]
+    elsewhere: list[str] = []
+    for route in provider.resolved_backups():
+        if not route.provider:
+            warnings.append(
+                f"backup model {route.model!r} names no provider and none is declared for "
+                "the main model, so there is nowhere to send it; it was left out"
+            )
+            continue
+        entry: dict[str, Any] = {"provider": route.provider, "model": route.model}
+        if route.provider in NATIVE_PROVIDERS:
+            if route.endpoint:
+                warnings.append(
+                    f"backup provider {route.provider!r} is resolved natively by the "
+                    "runtime; its declared endpoint is ignored"
+                )
+            if route.api_key_env:
+                entry["key_env"] = route.api_key_env
+        else:
+            named = next((c for c in customs if c.get("name") == route.provider), None)
+            if named is None:
+                if not route.endpoint:
+                    warnings.append(
+                        f"backup provider {route.provider!r} is not one the runtime resolves "
+                        "natively and no endpoint is declared for it; it was left out"
+                    )
+                    continue
+                named = {"name": route.provider, "base_url": route.endpoint, "models": []}
+                if route.api_key_env:
+                    named["key_env"] = route.api_key_env
+                named["model"] = route.model
+                customs.append(named)
+            elif route.endpoint and named.get("base_url") != route.endpoint:
+                warnings.append(
+                    f"backup {route.model!r} gives provider {route.provider!r} a second "
+                    "endpoint. A provider name has one; use another name. It was left out"
+                )
+                continue
+            named["models"] = list(dict.fromkeys([*named.get("models", []), route.model]))
+        chain.append(entry)
+        if provider.provider and route.provider != provider.provider:
+            elsewhere.append(route.provider)
+    if elsewhere:
+        warnings.append(
+            f"when {provider.provider} fails, prompts go to "
+            f"{', '.join(dict.fromkeys(elsewhere))} instead. Remove that backup if this "
+            f"customer's data must stay with {provider.provider}"
+        )
+    return chain, customs, warnings
+
+
+def backup_env(provider: ProviderSpec) -> tuple[str, ...]:
+    """Variables the backups need that the main model does not.
+
+    Kept apart from :func:`required_env`: an agent runs without them, so their absence is
+    not "not ready". It does mean the backup will be skipped when it is needed, which the
+    readiness report says as a warning.
+    """
+    names: list[str] = []
+    for route in provider.resolved_backups():
+        if route.provider in NATIVE_PROVIDERS and route.api_key_env:
+            names.append(route.api_key_env)
+        else:
+            names.extend(required_env(route))
+    needed = set(required_env(provider))
+    return tuple(name for name in dict.fromkeys(names) if name not in needed)
 
 
 def required_env(provider: ProviderSpec, runtime_config: Optional[dict[str, Any]] = None) -> tuple[str, ...]:

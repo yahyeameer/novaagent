@@ -98,6 +98,7 @@ class HermesRuntime(AgentRuntime):
     """
 
     name = "hermes"
+    delegation_tool = _materialize.DELEGATION_TOOL
 
     def __init__(
         self,
@@ -337,6 +338,17 @@ class HermesRuntime(AgentRuntime):
         # Warnings ride along rather than being fetched separately: a caller that had to
         # import the adapter to ask for them would be encoding which runtime it is talking
         # to, which is the one thing the contract exists to prevent.
+        backups = _readiness.check(
+            spec.id, _provider.backup_env(resolved),
+            profile_dir=self.paths.profile_dir(spec.id),
+        )
+        if backups.missing:
+            # A warning, not "not ready": the agent runs, but the backup would be skipped
+            # on the day it is needed, and that is the day nobody wants to learn it.
+            warnings = [*warnings, (
+                f"a backup model cannot be used until {', '.join(backups.missing)} is in "
+                f"{backups.env_file}"
+            )]
         report["warnings"] = warnings
         report["provider"] = resolved.to_dict()
         return report

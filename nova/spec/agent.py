@@ -49,6 +49,9 @@ class ModelSpec:
     api_key_env: str = ""
     context_window: Optional[int] = None
     region: str = ""
+    #: Models to try, in order, when this one fails. ``None`` inherits the tenant's list;
+    #: an empty tuple turns backups off for this agent.
+    backups: Optional[tuple[ProviderSpec, ...]] = None
 
     @property
     def deployment(self) -> ProviderSpec:
@@ -62,13 +65,14 @@ class ModelSpec:
             api_key_env=self.api_key_env,
             context_window=self.context_window,
             region=self.region,
+            backups=self.backups,
         )
 
     @classmethod
     def parse(cls, doc: Optional[Doc]) -> ModelSpec:
         if doc is None:
             return cls()
-        from nova.spec.deployment import check_not_a_secret
+        from nova.spec.deployment import check_not_a_secret, parse_backups
 
         spec = cls(
             provider=doc.str_("provider"),
@@ -84,6 +88,7 @@ class ModelSpec:
             ),
             context_window=doc.int_("context_window", minimum=1),
             region=doc.str_("region", expand=False),
+            backups=parse_backups(doc, field="model.backups"),
         )
         doc.reject_unknown()
         return spec
@@ -99,6 +104,8 @@ class ModelSpec:
                 out[key] = value
         if self.context_window is not None:
             out["context_window"] = self.context_window
+        if self.backups is not None:
+            out["backups"] = [backup.to_dict() for backup in self.backups]
         return out
 
 
@@ -205,6 +212,11 @@ class DelegationLimits:
     max_child_turns: Optional[int] = None
     child_timeout_seconds: Optional[int] = None
     orchestrator_enabled: Optional[bool] = None
+    #: Continue a subagent that a restart, a crash or a rate limit stopped. Not a cap: it
+    #: spends tokens with nobody watching, so it is off unless declared.
+    auto_resume: Optional[bool] = None
+    #: How long after a subagent first stopped it may still be continued.
+    auto_resume_deadline_minutes: Optional[int] = None
 
     @classmethod
     def parse(cls, doc: Optional[Doc]) -> DelegationLimits:
@@ -220,6 +232,8 @@ class DelegationLimits:
             orchestrator_enabled=(
                 doc.bool_("orchestrator_enabled") if doc.has("orchestrator_enabled") else None
             ),
+            auto_resume=doc.bool_("auto_resume") if doc.has("auto_resume") else None,
+            auto_resume_deadline_minutes=doc.int_("auto_resume_deadline_minutes", minimum=1),
         )
         doc.reject_unknown()
         if spec.child_timeout_seconds is not None and 0 < spec.child_timeout_seconds < 30:
@@ -227,6 +241,13 @@ class DelegationLimits:
                 f"child_timeout_seconds must be 0 (no timeout) or at least 30; the runtime "
                 f"floors it at 30 and {spec.child_timeout_seconds} would be silently raised",
                 field="limits.delegation.child_timeout_seconds",
+                source=doc.source,
+            )
+        if spec.auto_resume_deadline_minutes is not None and not spec.auto_resume:
+            raise SpecError(
+                "only means something with auto_resume: true; without it nothing is "
+                "resumed, so there is no deadline to keep",
+                field="limits.delegation.auto_resume_deadline_minutes",
                 source=doc.source,
             )
         return spec
@@ -240,6 +261,8 @@ class DelegationLimits:
                 ("max_child_turns", self.max_child_turns),
                 ("child_timeout_seconds", self.child_timeout_seconds),
                 ("orchestrator_enabled", self.orchestrator_enabled),
+                ("auto_resume", self.auto_resume),
+                ("auto_resume_deadline_minutes", self.auto_resume_deadline_minutes),
             )
             if value is not None
         }

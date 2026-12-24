@@ -502,6 +502,11 @@ sudo chmod 600 /var/lib/nova/home/profiles/<agent>/.env
 > customer who was promised their data stays in their own cloud. The provider can be set
 > per agent, so one tenant can mix the two.
 
+**Backup models** (`provider.backups` in `deployment.yaml`) are tried in order when the
+main model fails. One on the same provider needs nothing more. One on another provider needs
+its own key in the same `.env`, and `nova doctor` warns until it is there. The data residency
+note above applies to it too: when it is used, prompts go to it.
+
 For a custom (self-hosted or gateway) provider:
 
 ```bash
@@ -687,4 +692,4 @@ closed when the playbook is next regenerated.
 
 The other three blockers are untouched and still stand: **no AWS field validation**, **no
 real model provider has ever been called**, and **scheduled execution has never been
-observed firing**. Those are steps 17, 30 and 29 of this runbook, in that order.
+observed firing on AWS** (it has locally, against a scripted model). Those are steps 17, 30 and 29 of this runbook, in that order.

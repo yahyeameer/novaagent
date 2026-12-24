@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from nova.runtime.base import AutomationRunView, AutomationView, SchedulerHealth
+from nova.spec.automation import IF_MISSED
 
 #: Cron store, relative to an agent's profile home.
 CRON_DIRNAME = "cron"
@@ -185,6 +186,11 @@ def scheduler_health(profile_dir: Path) -> SchedulerHealth:
     )
 
 
+#: The runtime's ``catch_up`` in NOVA's words. Absent stays absent: the runtime's default
+#: depends on the schedule and its own configuration, and guessing it here would drift.
+_IF_MISSED = {True: "run_once", False: "skip"}
+
+
 def _to_view(record: dict, agent_id: str, runs: tuple[AutomationRunView, ...]) -> AutomationView:
     """One stored cron record as the control plane presents it.
 
@@ -211,6 +217,7 @@ def _to_view(record: dict, agent_id: str, runs: tuple[AutomationRunView, ...]) -
         failure_streak=int(record.get("failure_streak") or 0),
         paused_reason=str(record.get("paused_reason") or ""),
         created_at=str(record.get("created_at") or "") or None,
+        if_missed=_IF_MISSED.get(record.get("catch_up"), ""),
         runs=runs,
     )
 
@@ -321,7 +328,7 @@ def update(
     instruction no policy reviewed" the whole governed-automation design exists to refuse.
     Changing an objective means declaring a new automation.
     """
-    allowed = {"name", "schedule"}
+    allowed = {"name", "schedule", "if_missed"}
     unknown = sorted(set(updates) - allowed)
     if unknown:
         from nova.errors import RuntimeAdapterError
@@ -333,11 +340,21 @@ def update(
         )
     if "schedule" in updates:
         validate_schedule(str(updates["schedule"]))
+    updates = dict(updates)
+    if "if_missed" in updates:
+        choice = updates.pop("if_missed") or ""
+        if choice not in ("", *IF_MISSED):
+            from nova.errors import RuntimeAdapterError
+
+            raise RuntimeAdapterError(
+                f"if_missed must be one of {', '.join(IF_MISSED)}, or empty for the default"
+            )
+        updates["catch_up"] = None if not choice else choice == "run_once"
 
     with _store(profile_dir) as cron_jobs:
         if cron_jobs.get_job(automation_id) is None:
             return None
-        record = cron_jobs.update_job(automation_id, dict(updates))
+        record = cron_jobs.update_job(automation_id, updates)
         if record is None:
             return None
     runs = _recent_runs(profile_dir, (automation_id,), per_job=5).get(automation_id, ())

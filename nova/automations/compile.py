@@ -192,6 +192,8 @@ def _job_kwargs(spec: AutomationSpec) -> dict[str, Any]:
         # reviewed for this automation.
         "deliver": "local",
     }
+    if spec.if_missed:
+        kwargs["catch_up"] = spec.if_missed == "run_once"
     if not spec.enabled:
         kwargs["paused_reason"] = "declared disabled"
     return kwargs

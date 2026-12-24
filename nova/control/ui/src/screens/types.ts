@@ -116,9 +116,16 @@ export type Automation = {
   enabled: boolean; state: string;
   next_run_at?: string | null; last_run_at?: string | null;
   last_status: string; last_error: string; failure_streak: number;
-  paused_reason: string; created_at?: string | null;
+  paused_reason: string; if_missed?: string; created_at?: string | null;
   runs: AutomationRun[];
 };
+/** What to do about runs that came due while nothing was running. The runtime never replays
+ *  every missed run: it is one late run or none. */
+export const IF_MISSED_OPTIONS = [
+  { value: "", label: "Default (repeating work runs once, late)" },
+  { value: "run_once", label: "Run once, late" },
+  { value: "skip", label: "Skip it, wait for the next time" },
+];
 /** Whether anything is actually running an agent's schedules. `running` is "the loop
  *  iterates"; `healthy` is "and it completes ticks without raising". */
 export type SchedulerHealth = {
