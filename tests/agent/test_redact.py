@@ -1524,9 +1524,10 @@ class TestSecretFileAssignmentRedaction:
         assert out.startswith(rc) and self.SYNTH not in out and "5|MAX_TOKENS: 100" in out and "~/pw" not in out
         # The gutter-tolerant anchors must stay linear: a wide indented line is not a stall.
         wide = "1|" + " " * 20000 + "token:"
-        started = time.perf_counter()
+        # CPU time, not wall clock: other test workers sharing the cores must not count against it.
+        started = time.process_time()
         assert redact_sensitive_text(wide, force=True, file_read=True, secret_file=True) == wide
-        assert time.perf_counter() - started < 1.0
+        assert time.process_time() - started < 2.0
 
 
 class TestHermesHomePathClassification:
