@@ -166,8 +166,8 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
 | `tests/` | `tests/AGENTS.md` | runner, placement, Hypothesis, OS markers, `wine2e`, banned shapes |
 | `pm/`, `pyproject.toml` | `pm/AGENTS.md` | pinning policy, PM-owned environments, release-age rule |
 | `hermes_platform/` | `hermes_platform/AGENTS.md` | host facts, resolvers |
-| `nova/`, `deploy/`, `docs/platform/` | `nova/AGENTS.md` | Platform layer boundaries: upstream-owned vs platform-owned, protected identifiers (never rename), branding as compiled config, control-plane boundary, core patch budget |
+| `nova/`, `deploy/` | `nova/AGENTS.md` | NOVA layer |
 | `acp_adapter/` | `apps/docs/content/en/developer-guide/acp-internals.md` | ACP server for editors |
 | `providers/` | `providers/README.md` | `ProviderProfile` registry and ABC |
 
-PR workflow: `CONTRIBUTING.md` (maintainers: the `hermes-agent-dev` skill, not shipped here).
+PR workflow: `CONTRIBUTING.md`.

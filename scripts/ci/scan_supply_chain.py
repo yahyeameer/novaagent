@@ -73,9 +73,12 @@ def pr_diff(*pathspec: str) -> str:
 
 
 def pr_renames(*pathspec: str) -> dict[str, str]:
-    """Map ``old_path -> new_path`` for files git rename detection identifies in the PR."""
+    """Map ``old_path -> new_path`` for files git rename detection identifies in the PR.
+
+    No rename limit: past it git skips detection, and every moved file reads as newly added code.
+    """
     commits = f"{os.environ['_HERMES_PR_BASE_SHA']}...{os.environ['_HERMES_PR_HEAD_SHA']}"
-    result = subprocess.run(("git", "diff", "-M", "--name-status", "-z", commits, "--", *pathspec),
+    result = subprocess.run(("git", "-c", "diff.renameLimit=0", "diff", "-M", "--name-status", "-z", commits, "--", *pathspec),
                             stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=300, check=False)
     tokens = result.stdout.decode("utf-8", "surrogateescape").split("\0")
     renames: dict[str, str] = {}

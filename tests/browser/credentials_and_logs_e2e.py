@@ -142,7 +142,6 @@ with sync_playwright() as p:
     page.wait_for_selector("text=provider returned 429", timeout=10000)
     check("switching stream reads the other file", True)
 
-    page.get_by_role("button", name="gateway.log").first
     check("a log the runtime never wrote is offered but disabled",
           page.get_by_role("button", name="gateway.log").first.is_disabled())
 

@@ -109,7 +109,7 @@ worker — and letting it write its own audit rows.
 | Environment | Result |
 |---|---|
 | `.venv` (full deps) | **680 passed** |
-| `/tmp/mockenv` (stdlib + PyYAML only) | **680 passed** |
+| A clean environment (stdlib + PyYAML only) | **680 passed** |
 
 Identical to the pre-change baseline recorded in the audit. No test was changed, skipped or added
 to accommodate the redesign.

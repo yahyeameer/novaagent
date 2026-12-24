@@ -167,13 +167,13 @@ remain out of scope by standing constraint. That is a phase, not a patch.
 
 ```bash
 uv pip install --python .venv/bin/python -e .          # the runtime and its deps
-python /tmp/e2e/model_server.py 8904 &                 # the scripted model
-export HERMES_HOME=/tmp/live NOVA_HOME=/tmp/live NOVA_MODEL_PROVIDER=scripted
+python $SCRATCH/e2e/model_server.py 8904 &                 # the scripted model
+export HERMES_HOME=$SCRATCH/live NOVA_HOME=$SCRATCH/live NOVA_MODEL_PROVIDER=scripted
 python -m nova apply nova/examples/acme
 python -m nova knowledge ingest nova/examples/acme
 # inject custom_providers into each profile config — see the gap above
 python -m nova objective submit nova/examples/acme quarterly-refund-audit
-python /tmp/e2e/dispatch.py                            # real dispatcher ticks
+python $SCRATCH/e2e/dispatch.py                            # real dispatcher ticks
 python -m nova objective status nova/examples/acme
 ```
 

@@ -55,9 +55,9 @@ jobs:
           # The runner labels must match the consumers': the restore key carries
           # the runner image identity.
           - producer: desktop
-            runner: windows-latest-32-arm-core
+            runner: windows-11-arm
           - producer: payload-test
-            runner: windows-latest-8-core-arm
+            runner: windows-11-arm
     env:
       HERMES_DESKTOP_VARIANT: bundled
       ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder

@@ -134,7 +134,7 @@ jobs:
     # fails the launch before the app runs (rc.2-v1.0.4).
     runs-on: >-
       ${{ inputs.platform == 'darwin' && 'macos-15'
-          || inputs.platform == 'win32' && (inputs.arch == 'arm64' && 'windows-latest-32-arm-core' || 'windows-2025')
+          || inputs.platform == 'win32' && (inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025')
           || (inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04') }}
     # windows-11-arm runners are much slower (the dependency install alone runs 12+ minutes and
     # the MSIX leg exceeds 30 total); x64 legs complete in ~14.

@@ -66,7 +66,7 @@ sudo apt update && sudo apt install -y terraform
 
 # Session Manager plugin — install it NOW, not at step 18
 curl -fsSL "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb" \
-  -o /tmp/smp.deb && sudo dpkg -i /tmp/smp.deb
+  -o ~/smp.deb && sudo dpkg -i ~/smp.deb
 ```
 
 **Windows** — use WSL2 and follow the Ubuntu instructions inside it. Native Windows works
@@ -457,13 +457,13 @@ Get the bundle onto the state volume. Simplest for a first deployment:
 
 ```bash
 # from your laptop
-tar czf /tmp/bundle.tgz -C bundles yourfirm
-aws s3 cp /tmp/bundle.tgz "s3://your-private-bucket/bundle.tgz"
+tar czf ~/bundle.tgz -C bundles yourfirm
+aws s3 cp ~/bundle.tgz "s3://your-private-bucket/bundle.tgz"
 
 # in the SSM session
-sudo aws s3 cp s3://your-private-bucket/bundle.tgz /tmp/
+sudo aws s3 cp s3://your-private-bucket/bundle.tgz ~/bundle.tgz
 sudo mkdir -p /var/lib/nova/bundle
-sudo tar xzf /tmp/bundle.tgz -C /var/lib/nova/bundle --strip-components=1
+sudo tar xzf ~/bundle.tgz -C /var/lib/nova/bundle --strip-components=1
 
 # and the principals file from step 11
 sudo vi /var/lib/nova/home/control-principals.yaml
