@@ -12,6 +12,18 @@ variable "tenant_id" {
   }
 }
 
+variable "tenant_name" {
+  description = "The company's name, used in the starter bundle written on first boot. Empty derives it from tenant_id."
+  type        = string
+  default     = ""
+
+  # It is written into an environment file on the host, one setting per line.
+  validation {
+    condition     = can(regex("^[^\"'$`\\\\\\n\\r]*$", var.tenant_name))
+    error_message = "tenant_name must be one line without quotes, $, backticks or backslashes."
+  }
+}
+
 variable "region" {
   description = "AWS region. The customer's data-residency answer; this module has no default."
   type        = string
@@ -40,6 +52,16 @@ variable "subnet_id" {
     so it needs egress only. A subnet with a NAT gateway or the relevant VPC endpoints.
   EOT
   type        = string
+}
+
+variable "assign_public_ip" {
+  description = <<-EOT
+    Give the instance a public address, for a subnet that reaches the internet through an
+    internet gateway and has no NAT. There is still no inbound rule, so nothing can connect to
+    it. Prefer a private subnet; this is the cheap way to try NOVA in a default VPC.
+  EOT
+  type        = bool
+  default     = false
 }
 
 # ---------------------------------------------------------------------------
@@ -113,8 +135,9 @@ variable "log_retention_days" {
 
 variable "bedrock_model_ids" {
   description = <<-EOT
-    Bedrock model ids the runtime role may invoke, e.g.
-    ["eu.anthropic.claude-sonnet-4-20250514-v1:0"].
+    Bedrock model ids the runtime role may invoke, e.g. ["eu.anthropic.claude-sonnet-5-5"].
+    Both plain model ids and cross-region ids (eu., us., global. and so on) work; the right
+    permissions are derived from each. The first one is the starter agent's model.
 
     Enumerated rather than wildcarded on purpose: "which models can this system call" is a
     question a reviewer will ask, and the answer should be a list they can read. An empty
@@ -132,8 +155,9 @@ variable "bedrock_model_ids" {
 
 variable "bedrock_inference_profile_arns" {
   description = <<-EOT
-    ARNs of cross-region inference profiles the runtime may invoke, if you use them. Invoking
-    through a profile needs both this and the underlying model ids above.
+    ARNs of application inference profiles you created yourself. AWS's own cross-region
+    profiles do not go here: name them in bedrock_model_ids. Invoking through one of these
+    also needs the underlying model ids above.
   EOT
   type        = list(string)
   default     = []

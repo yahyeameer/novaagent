@@ -11,6 +11,11 @@ can paste.
 
 ---
 
+> **Use the `nova-runtime` image.** This runbook was first written for `nova-control-plane`, which
+> is the dashboard alone and cannot run an agent. `nova-runtime` runs both, writes a starter
+> bundle on first boot, and starts the scheduler, so steps 23, 24 and 29 are done for you unless
+> you bring your own bundle. The figures in section A are for the older image.
+
 ## A. What has already been proven (build container, not AWS)
 
 | | |
@@ -98,10 +103,12 @@ apply`; it is the cheapest way to avoid building in the wrong account.
 ## Step 4 — Build the image
 
 ```bash
-cd /path/to/hermes-agen-
+cd /path/to/novaagent
 git status --short                 # expect empty
-deploy/docker/build.sh --print-tag # expect nova-control-plane:0.1.0-ge7b4eaaed212
+export IMAGE_NAME=nova-runtime
 deploy/docker/build.sh
+export TAG="$(deploy/docker/build.sh --print-tag | cut -d: -f2)"
+echo "$TAG"
 ```
 
 A `-dirty.<hash>` suffix means you have uncommitted changes that would land in the image.
@@ -111,11 +118,15 @@ That is the script working correctly. Commit, then rebuild.
 
 ## Step 5 — Validate locally
 
+Try the image on this machine before it goes anywhere:
+
 ```bash
-deploy/docker/validate-local.sh nova-control-plane:0.1.0-ge7b4eaaed212
+deploy/install.sh --tenant trial --port 8799 --image "nova-runtime:${TAG}" \
+    --provider bedrock --model eu.anthropic.claude-sonnet-5-5 --region eu-west-2
+docker rm -f nova-trial && docker volume rm nova-trial     # this deletes only the trial
 ```
 
-Expect `=== 49 passed, 0 failed ===`. Anything else: stop, do not push. A failure here is a
+Expect `NOVA is running for trial.` Anything else: stop, do not push. A failure here is a
 failure in production too, only harder to see.
 
 ---
@@ -128,7 +139,7 @@ export ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 export ECR="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
 aws ecr create-repository \
-  --repository-name nova-control-plane \
+  --repository-name nova-runtime \
   --region "$AWS_REGION" \
   --image-tag-mutability IMMUTABLE \
   --image-scanning-configuration scanOnPush=true
@@ -154,9 +165,8 @@ shell history — do not paste it as an argument.
 ## Step 8 — Push
 
 ```bash
-export TAG=0.1.0-ge7b4eaaed212
-docker tag  "nova-control-plane:${TAG}" "${ECR}/nova-control-plane:${TAG}"
-docker push "${ECR}/nova-control-plane:${TAG}"
+docker tag  "nova-runtime:${TAG}" "${ECR}/nova-runtime:${TAG}"
+docker push "${ECR}/nova-runtime:${TAG}"
 ```
 
 Never push `:local`. Never push a `-dirty` tag.
@@ -167,7 +177,7 @@ Never push `:local`. Never push a `-dirty` tag.
 
 ```bash
 aws ecr describe-images \
-  --repository-name nova-control-plane \
+  --repository-name nova-runtime \
   --region "$AWS_REGION" \
   --image-ids imageTag="${TAG}" \
   --query 'imageDetails[0].imageDigest' --output text
@@ -176,7 +186,7 @@ aws ecr describe-images \
 Prints `sha256:…`. Build the URI you will actually deploy:
 
 ```bash
-export IMAGE_URI="${ECR}/nova-control-plane@sha256:<paste the digest>"
+export IMAGE_URI="${ECR}/nova-runtime@sha256:<paste the digest>"
 echo "$IMAGE_URI"
 ```
 
@@ -257,7 +267,7 @@ image_uri = "…@sha256:…"       # from step 9
 ami_id    = ""                 # pin this before production
 instance_type = "t3.large"
 volume_gb     = 100
-bedrock_model_ids = ["eu.anthropic.claude-sonnet-4-20250514-v1:0"]   # [] for OpenRouter
+bedrock_model_ids = ["eu.anthropic.claude-sonnet-5-5"]   # [] for OpenRouter
 secret_prefix     = "nova/yourfirm/"
 ```
 
@@ -363,7 +373,7 @@ This is the only way in. No SSH key exists. **Do not "temporarily" add an ingres
 aws logs put-retention-policy \
   --log-group-name "/nova/yourfirm" --retention-in-days 30 --region eu-west-2
 
-aws ecr put-lifecycle-policy --repository-name nova-control-plane --region eu-west-2 \
+aws ecr put-lifecycle-policy --repository-name nova-runtime --region eu-west-2 \
   --lifecycle-policy-text '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
 ```
 
@@ -554,11 +564,9 @@ deliberately does not have.
 sudo docker exec nova python -m nova status          # note: no bundle argument
 ```
 
-Declare an automation, then watch whether it actually fires. **The cron ticker lives inside
-the runtime's gateway; there is no standalone daemon.** A deployment can hold a perfectly
-correct schedule that nothing executes, which is why the Automations screen leads with
-scheduler liveness. You will need a gateway process running alongside the control plane.
-This has never been proven in a NOVA deployment — budget real time for it.
+Declare an automation, then watch whether it actually fires. `nova-runtime` runs the scheduler
+beside the dashboard; schedules have fired in that image against a stand-in Bedrock, never yet on
+AWS. The Automations screen says whether the scheduler is alive.
 
 ### 30 — A real model call
 

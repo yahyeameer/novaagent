@@ -54,6 +54,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    init = sub.add_parser("init", help="write a small starter bundle: one agent, deny by default")
+    init.add_argument("bundle", type=Path, help="where to write it; must not exist yet")
+    init.add_argument("--tenant", required=True, help="short id: lowercase letters, digits, hyphens")
+    init.add_argument("--name", default="", help="the company's name (default: from the id)")
+    init.add_argument("--provider", default="", help="bedrock, anthropic, openrouter, or your own name")
+    init.add_argument("--model", default="", help="the provider's id for the model")
+    init.add_argument("--region", default="", help="AWS region; required for bedrock")
+    init.add_argument("--endpoint", default="", help="URL of your own OpenAI-compatible server")
+    init.add_argument("--api-key-env", default="", help="NAME of the variable holding its key")
+
     validate = sub.add_parser("validate", help="load and fully validate a tenant bundle")
     validate.add_argument("bundle", type=Path)
     validate.add_argument("--json", action="store_true", help="print the resolved bundle as JSON")
@@ -119,6 +129,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("bundle", type=Path)
     doctor.add_argument("--json", action="store_true")
+
+    credentials = sub.add_parser(
+        "credentials",
+        help="give each agent the keys it declares, from this process's environment",
+    )
+    credentials.add_argument("bundle", type=Path)
 
     objective = sub.add_parser("objective", help="plan, submit and follow business objectives")
     objective_sub = objective.add_subparsers(dest="objective_command", required=True)
@@ -480,6 +496,35 @@ def _token(args) -> int:
         "\nCallers send it as:  Authorization: Bearer <token>\n"
         "Revoke by deleting the entry; no other principal is affected."
     )
+    return 0
+
+
+def _init(args) -> int:
+    """``nova init`` — write a starter bundle."""
+    from nova.scaffold import create
+
+    create(
+        args.bundle, tenant_id=args.tenant, name=args.name, provider=args.provider,
+        model=args.model, region=args.region, endpoint=args.endpoint, api_key_env=args.api_key_env,
+    )
+    print(f"wrote {args.bundle}\nnext: nova apply {args.bundle}")
+    return 0
+
+
+def _credentials(args) -> int:
+    """``nova credentials`` — hand container secrets to the agents that declare them."""
+    import os
+
+    from nova.credentials import SYNC_RECORD, sync_from_environment
+
+    bundle = load_bundle(args.bundle)
+    runtime = get_runtime(args.runtime, home=args.home, tenant_id=bundle.tenant_id)
+    record = Path(runtime.state_location) / "nova" / SYNC_RECORD
+    written = sync_from_environment(bundle, runtime, os.environ, record)
+    for agent_id, names in sorted(written.items()):
+        print(f"{agent_id}: set {', '.join(names)}")
+    if not written:
+        print("nothing to set")
     return 0
 
 
@@ -972,6 +1017,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     configure(level=args.log_level, fmt=args.log_format)
 
     try:
+        simple = {
+            "init": _init, "doctor": _doctor, "credentials": _credentials,
+            "channels": _channels, "work": _work,
+        }
+        if args.command in simple:
+            return simple[args.command](args)
+
         if args.command == "validate":
             bundle = load_bundle(args.bundle)
             if args.json:
@@ -1019,15 +1071,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.command == "objective":
             return _objective(args)
-
-        if args.command == "doctor":
-            return _doctor(args)
-
-        if args.command == "channels":
-            return _channels(args)
-
-        if args.command == "work":
-            return _work(args)
 
         if args.command == "calls":
             from nova.communications.cli import run as run_calls

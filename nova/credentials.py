@@ -183,3 +183,84 @@ def check_writable(bundle, agent_id: str, names: Iterable[str]) -> None:
         "reaches the agent's process environment, so only names its channels or its model "
         "actually ask for can be written here"
     )
+
+
+#: Variables that a provider the runtime resolves natively may authenticate with. Beyond the
+#: ones readiness demands: these are alternatives, so demanding any single one would be wrong,
+#: but an operator who supplied one meant it to be used.
+PROVIDER_CREDENTIALS: Mapping[str, tuple[str, ...]] = {
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    # A Bedrock API key: the way to use Bedrock from a server that is not on AWS.
+    "bedrock": ("AWS_BEARER_TOKEN_BEDROCK",),
+}
+
+#: Which values :func:`sync_from_environment` wrote, as digests, inside NOVA's state directory.
+SYNC_RECORD = "synced-credentials.json"
+
+
+def sync_from_environment(
+    bundle, runtime, environ: Mapping[str, str], record_path
+) -> dict[str, tuple[str, ...]]:
+    """Give each agent the credentials it declares, from the environment NOVA was started with.
+
+    A container receives secrets as environment variables (``docker run --env-file``, a
+    Kubernetes Secret), and the runtime reads them from each agent's own ``.env``: under one
+    gateway for all agents it refuses the shared environment on purpose. Without this step a
+    key is present in the container and every agent still says it is missing.
+
+    Only names the agent has a declared use for are copied, so the environment cannot smuggle
+    in ``LD_PRELOAD``. A value an administrator set for one agent is kept: this overwrites only
+    what it wrote itself, which is how a rotated key reaches the agents on the next start.
+    Returns the names written per agent, never a value.
+    """
+    import hashlib
+    import json
+
+    from pathlib import Path
+
+    from nova._env import env_value_digests
+
+    def digest(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    written: dict[str, tuple[str, ...]] = {}
+    for spec in bundle.agents:
+        if not spec.enabled:
+            continue
+        ready = runtime.deployment_readiness(spec, bundle.deployment)
+        env_file = ready.get("env_file")
+        if not env_file:
+            continue
+        wanted = set(ready.get("required") or ()) | set(ready.get("backup_required") or ())
+        wanted |= writable_names(bundle, spec.id)
+        main = bundle.deployment.provider.merged_with(spec.model.deployment)
+        for route in (main, *main.resolved_backups()):
+            wanted.update(PROVIDER_CREDENTIALS.get(route.provider, ()))
+        present = env_value_digests(Path(env_file))
+        ours = record.setdefault(spec.id, {})
+        changes: dict[str, str] = {}
+        for name in sorted(wanted):
+            value = environ.get(name, "")
+            if not value:
+                continue
+            current = present.get(name)
+            if current == digest(value):
+                continue
+            if current is not None and current != ours.get(name):
+                continue  # set for this agent by a person
+            changes[name] = value
+            ours[name] = digest(value)
+        if changes:
+            runtime.write_credentials(spec.id, changes)
+            written[spec.id] = tuple(changes)
+    if written:
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+        record_path.chmod(0o600)
+    return written

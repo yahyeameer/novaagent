@@ -1,0 +1,53 @@
+# One release serves one client. For a second client, install a second release in its own
+# namespace: `helm install nova deploy/kubernetes/nova -n client-b --create-namespace ...`
+
+# Required. Pin a digest or an immutable tag, never :latest.
+image:
+  repository: ""        # e.g. ghcr.io/you/nova-runtime
+  tag: ""               # as printed by deploy/docker/build.sh
+  digest: ""            # sha256:...; wins over tag
+  pullPolicy: IfNotPresent
+imagePullSecrets: []    # [{name: my-registry}]
+
+# Used once, to write a starter bundle on an empty volume. A bundle already there is kept.
+tenant:
+  id: ""                # required; lowercase letters, digits, hyphens
+  name: ""              # the company's name
+
+model:
+  provider: ""          # bedrock, anthropic, openrouter, or a name for your own server
+  name: ""              # e.g. eu.anthropic.claude-sonnet-5-5
+  region: ""            # AWS region; bedrock only
+  endpoint: ""          # your own OpenAI-compatible server
+  apiKeyEnv: ""         # name of the variable in the secret below that holds its key
+
+# A Secret you create, holding keys as variables, for example ANTHROPIC_API_KEY. Each agent
+# receives only the ones it declares. Not needed for Bedrock with an AWS role.
+#   kubectl create secret generic nova-keys --from-literal=ANTHROPIC_API_KEY=...
+existingSecret: ""
+
+serviceAccount:
+  # On EKS, attach a role that may call Bedrock and no key is needed:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/nova-acme
+  # EKS Pod Identity needs no annotation, only an association with this account.
+  annotations: {}
+
+# SQLite lives here, so this must be block storage (EBS, PD, Longhorn, local-path). Not NFS or
+# EFS: file locks there are unreliable and can corrupt it.
+persistence:
+  size: 20Gi
+  storageClass: ""      # empty uses the cluster's default
+
+resources:
+  requests: {cpu: 250m, memory: 1Gi}
+  limits: {memory: 4Gi}
+
+# Nothing may connect to the pod. `kubectl port-forward` still works, and is how the dashboard
+# is opened. Takes effect only where the cluster's network plugin enforces policies.
+networkPolicy:
+  enabled: true
+
+extraEnv: []            # [{name: X, value: y}]
+nodeSelector: {}
+tolerations: []
+affinity: {}

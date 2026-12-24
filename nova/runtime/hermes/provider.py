@@ -58,6 +58,18 @@ NATIVE_CREDENTIAL_ENV = {
 MINIMUM_CONTEXT_WINDOW = 64_000
 
 
+def _use_machine_aws_role(provider: ProviderSpec, config: dict[str, Any]) -> None:
+    """Let a Bedrock agent use the machine's own AWS identity.
+
+    One gateway serves every agent, and there the runtime refuses that identity unless the
+    agent's config asks for it: an EC2 or EKS role is ignored and every task and schedule fails
+    with "Bedrock auth is refused for this profile". Keys in the agent's own ``.env`` still win.
+    Safe because a home serves one tenant: the role is the deployment's, and its agents share it.
+    """
+    if "bedrock" in {provider.provider, *(route.provider for route in provider.resolved_backups())}:
+        config.setdefault("bedrock", {})["ambient_credentials"] = True
+
+
 def build_provider_config(provider: ProviderSpec) -> tuple[dict[str, Any], list[str]]:
     """``(config fragment, warnings)`` for one resolved provider.
 
@@ -144,6 +156,7 @@ def build_provider_config(provider: ProviderSpec) -> tuple[dict[str, Any], list[
         config["custom_providers"] = customs
     warnings.extend(backup_warnings)
 
+    _use_machine_aws_role(provider, config)
     return config, warnings
 
 

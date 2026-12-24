@@ -1,0 +1,136 @@
+{{- $name := include "nova.name" . -}}
+{{- $tenant := required "set tenant.id to a short id for this client" .Values.tenant.id -}}
+{{- if and (eq .Values.model.provider "bedrock") (not .Values.model.region) }}{{ fail "bedrock needs model.region" }}{{ end -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nova.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+# NOVA never calls the Kubernetes API. AWS roles still work: EKS adds its own token.
+automountServiceAccountToken: false
+---
+# A StatefulSet needs a service to name its pod. It publishes no port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nova.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- include "nova.selector" . | nindent 4 }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nova.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "nova.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+{{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nova.labels" . | nindent 4 }}
+spec:
+  # Always one. State is SQLite on one volume, and a second pod would corrupt it. A
+  # StatefulSet, not a Deployment, because it never runs the old and new pod together.
+  replicas: 1
+  serviceName: {{ $name }}
+  selector:
+    matchLabels: {{- include "nova.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "nova.selector" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The worker gets 25 of these to put work down; see deploy/docker/supervise.py.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: nova
+          image: {{ include "nova.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [up]
+          env:
+            - {name: NOVA_TENANT_ID, value: {{ $tenant | quote }}}
+            - {name: NOVA_TENANT_NAME, value: {{ .Values.tenant.name | quote }}}
+            - {name: NOVA_PROVIDER, value: {{ .Values.model.provider | quote }}}
+            - {name: NOVA_MODEL, value: {{ .Values.model.name | quote }}}
+            - {name: NOVA_REGION, value: {{ .Values.model.region | quote }}}
+            - {name: NOVA_ENDPOINT, value: {{ .Values.model.endpoint | quote }}}
+            - {name: NOVA_API_KEY_ENV, value: {{ .Values.model.apiKeyEnv | quote }}}
+            {{- with .Values.model.region }}
+            - {name: AWS_REGION, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.existingSecret }}
+          envFrom:
+            - secretRef: {name: {{ . | quote }}}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # First start also creates databases, which is slow on a small node.
+          startupProbe:
+            exec: {command: [nova-healthcheck]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: {command: [nova-healthcheck]}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: {command: [nova-healthcheck]}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/nova}
+            - {name: tmp, mountPath: /tmp}  # no-tmp: ok — the pod's own scratch volume; its root is read-only
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  # Kept when the release is uninstalled: it holds the client's agents and audit log.
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests: {storage: {{ .Values.persistence.size }}}

@@ -67,7 +67,7 @@ infrastructure:
   # Enumerated, never wildcarded. This list is the answer to "which models can this
   # system call?", and a wildcard makes that question unanswerable.
   bedrock_model_ids:
-    - eu.anthropic.claude-sonnet-4-20250514-v1:0
+    - eu.anthropic.claude-sonnet-5-5
   # The runtime may read secrets under this prefix and nowhere else.
   secret_prefix: nova/acme/
 

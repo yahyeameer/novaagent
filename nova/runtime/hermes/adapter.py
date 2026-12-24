@@ -350,6 +350,7 @@ class HermesRuntime(AgentRuntime):
                 f"{backups.env_file}"
             )]
         report["warnings"] = warnings
+        report["backup_required"] = list(backups.required)
         report["provider"] = resolved.to_dict()
         return report
 

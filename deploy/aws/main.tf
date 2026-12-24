@@ -8,11 +8,24 @@ locals {
   partition  = data.aws_partition.current.partition
   account_id = data.aws_caller_identity.current.account_id
 
+  # "eu.anthropic.claude-..." is not a model: it is a cross-region inference profile, which
+  # lives in this account and has a different ARN. Current Claude models are offered almost
+  # only this way, so granting foundation-model/eu.anthropic... is AccessDenied on every call.
+  bedrock_profile_pattern = "^(global|us-gov|us|eu|apac|ap|au|jp|ca|sa|me|af|in)\\."
+  bedrock_profile_ids     = [for id in var.bedrock_model_ids : id if can(regex(local.bedrock_profile_pattern, id))]
+  bedrock_profile_models  = distinct([for id in local.bedrock_profile_ids : replace(id, "/${local.bedrock_profile_pattern}/", "")])
+  bedrock_profile_arns = [
+    for id in local.bedrock_profile_ids :
+    "arn:${local.partition}:bedrock:${var.region}:${local.account_id}:inference-profile/${id}"
+  ]
+
   bedrock_resources = concat(
     [
       for id in var.bedrock_model_ids :
       "arn:${local.partition}:bedrock:${var.region}::foundation-model/${id}"
+      if !contains(local.bedrock_profile_ids, id)
     ],
+    local.bedrock_profile_arns,
     var.bedrock_inference_profile_arns,
   )
 
@@ -169,6 +182,9 @@ resource "aws_volume_attachment" "state" {
   device_name = "/dev/xvdf"
   volume_id   = aws_ebs_volume.state.id
   instance_id = aws_instance.runtime.id
+
+  # A replacement host must not pull a mounted filesystem out from under a running one.
+  stop_instance_before_detaching = true
 }
 
 # ---------------------------------------------------------------------------
@@ -210,6 +226,8 @@ resource "aws_instance" "runtime" {
   vpc_security_group_ids = [aws_security_group.runtime.id]
   iam_instance_profile   = aws_iam_instance_profile.runtime.name
 
+  associate_public_ip_address = var.assign_public_ip
+
   # IMDSv2 only: a server-side request forgery against anything running here cannot read
   # the instance credentials without a token it has no way to obtain.
   metadata_options {
@@ -227,14 +245,18 @@ resource "aws_instance" "runtime" {
 
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    image_uri    = var.image_uri
-    tenant_id    = var.tenant_id
-    region       = var.region
-    log_group    = aws_cloudwatch_log_group.runtime.name
-    external_id  = local.external_id
-    state_device = "/dev/xvdf"
-    state_mount  = "/var/lib/nova"
-    integrations = join(",", [for i in var.integrations : i.id])
+    image_uri      = var.image_uri
+    tenant_id      = var.tenant_id
+    region         = var.region
+    image_registry = local.image_registry
+    image_region   = local.image_region
+    log_group      = aws_cloudwatch_log_group.runtime.name
+    external_id    = local.external_id
+    tenant_name    = var.tenant_name
+    model          = length(var.bedrock_model_ids) > 0 ? var.bedrock_model_ids[0] : ""
+    volume_id      = aws_ebs_volume.state.id
+    state_mount    = "/var/lib/nova"
+    integrations   = join(",", [for i in var.integrations : i.id])
   })
 
   tags = { Name = "${local.name_prefix}-runtime" }

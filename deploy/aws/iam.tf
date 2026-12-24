@@ -61,6 +61,10 @@ data "aws_iam_policy_document" "runtime_boundary" {
       "kms:Decrypt",
       "kms:GenerateDataKey",
       "sts:AssumeRole",
+      # The SSM agent registers the host with this one. A boundary caps the attached Session
+      # Manager policy too, so without it the instance never appears in Session Manager, and
+      # that is the only way in.
+      "ssm:UpdateInstanceInformation",
     ]
     resources = ["*"]
   }
@@ -111,6 +115,25 @@ data "aws_iam_policy_document" "runtime" {
       effect    = "Allow"
       actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
       resources = local.bedrock_resources
+    }
+  }
+
+  # A cross-region profile runs the model in whichever of its regions has room, and IAM checks
+  # the model there as well. Named models only, and only when called through a declared profile.
+  dynamic "statement" {
+    for_each = length(local.bedrock_profile_models) > 0 ? [1] : []
+
+    content {
+      sid       = "RunDeclaredProfilesInTheirRegions"
+      effect    = "Allow"
+      actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      resources = [for id in local.bedrock_profile_models : "arn:${local.partition}:bedrock:*::foundation-model/${id}"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "bedrock:InferenceProfileArn"
+        values   = local.bedrock_profile_arns
+      }
     }
   }
 

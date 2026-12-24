@@ -76,6 +76,8 @@ def scoped_aws_session_kwargs() -> dict[str, str]:
     complete = ("aws_access_key_id" in kwargs and "aws_secret_access_key" in kwargs) \
         or "profile_name" in kwargs \
         or bool((scope.get("AWS_BEARER_TOKEN_BEDROCK") or "").strip())
+    if not kwargs and not complete and _ambient_credentials_allowed():
+        return {}
     if not complete and is_multiplex_active():
         raise RuntimeError(
             "Bedrock auth is refused for this profile: it sets no complete AWS credential of its "
@@ -86,6 +88,19 @@ def scoped_aws_session_kwargs() -> dict[str, str]:
             "Bedrock API key."
         )
     return kwargs
+
+
+def _ambient_credentials_allowed() -> bool:
+    """Whether this profile's own config says to use the machine's AWS identity.
+
+    ``bedrock.ambient_credentials: true`` (exactly true) is a per-profile statement, like
+    ``AWS_PROFILE``: the profile asks for the instance, pod or process identity instead of
+    borrowing it silently. NOVA writes it, because a NOVA home serves one tenant and its agents
+    are meant to share the deployment's role. Unreadable config means no."""
+    with suppress(Exception):
+        from hermes_cli.config import load_config_readonly
+        return ((load_config_readonly() or {}).get("bedrock") or {}).get("ambient_credentials") is True
+    return False
 
 # Geo/global cross-Region inference-profile prefixes Bedrock prepends to a model ID.
 _BEDROCK_PROFILE_PREFIXES: tuple[str, ...] = ("global", "us", "eu", "apac", "ap", "au", "jp", "ca", "sa", "me", "af")

@@ -1,0 +1,117 @@
+# NOVA, everything in one image: the dashboard AND the workers that run agents.
+#
+# `Dockerfile.nova` builds the control plane alone. That image can show and govern agents and
+# cannot run one, so a server holding only it looks healthy while every task waits forever.
+# This image is what `deploy/install.sh`, `deploy/kubernetes` and `deploy/aws` run.
+#
+# It is not the repository's root `Dockerfile` either. That one carries Chromium, Node, a
+# compiler and every optional extra (several GB). This one has what NOVA agents use: Python,
+# the locked dependencies, git and ripgrep. Agents that need a local browser use the root image.
+#
+# Build with deploy/docker/build.sh, which gives it an immutable tag.
+
+ARG PYTHON_BASE=python:3.14-slim-trixie
+
+# Debian's SQLite (3.46.1) has the WAL-reset corruption bug, and here two processes write the
+# same databases. Same version, checksum and flags that matter as the root Dockerfile.
+FROM ${PYTHON_BASE} AS sqlite
+ARG SQLITE_AUTOCONF_VERSION=3530400
+ARG SQLITE_SHA256=0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9516eb9c
+RUN apt-get -o Acquire::Retries=3 update \
+ && apt-get -o Acquire::Retries=3 install -y --no-install-recommends build-essential \
+ && rm -rf /var/lib/apt/lists/*
+# Fetched with Python so the build needs no curl. The checksum decides what is accepted.
+RUN --mount=type=secret,id=proxy_ca \
+    if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca; fi; \
+    set -eu; \
+    fetch() { python3 -c 'import sys,urllib.request as u; open("/tmp/s.tgz","wb").write(u.urlopen(sys.argv[1],timeout=60).read())' "$1"; }; \
+    name="sqlite-autoconf-${SQLITE_AUTOCONF_VERSION}"; \
+    fetch "https://sqlite.org/2026/${name}.tar.gz" || fetch "https://sources.buildroot.net/sqlite/${name}.tar.gz"; \
+    echo "${SQLITE_SHA256}  /tmp/s.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/s.tgz -C /tmp; cd "/tmp/${name}"; \
+    CFLAGS="-O2 -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 \
+      -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_COLUMN_METADATA \
+      -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_MATH_FUNCTIONS \
+      -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_SESSION -DSQLITE_SECURE_DELETE \
+      -DSQLITE_THREADSAFE=1 -DSQLITE_MAX_VARIABLE_NUMBER=250000" \
+      ./configure --prefix=/opt/sqlite --disable-static >/dev/null; \
+    make -j"$(nproc)" >/dev/null; make install >/dev/null; \
+    cp -L /opt/sqlite/lib/libsqlite3.so.0 /opt/libsqlite3.so.0
+
+FROM ${PYTHON_BASE} AS deps
+ARG UV_VERSION=0.13.5
+WORKDIR /opt/nova
+COPY pyproject.toml uv.lock ./
+# Locked and hash-checked: the same versions on every server, today and in a year.
+# Extras: bedrock (Amazon), anthropic (native Claude), mcp (tool servers), messaging and
+# slack (channels), documents (Word, Excel, PDF).
+RUN --mount=type=secret,id=proxy_ca \
+    if [ -s /run/secrets/proxy_ca ]; then \
+      export PIP_CERT=/run/secrets/proxy_ca SSL_CERT_FILE=/run/secrets/proxy_ca; fi; \
+    set -eu; \
+    pip install --no-cache-dir --disable-pip-version-check "uv==${UV_VERSION}"; \
+    UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
+    uv sync --frozen --no-cache --no-dev --no-install-project --python /usr/local/bin/python3 \
+      --extra bedrock --extra anthropic --extra mcp --extra messaging --extra documents
+
+FROM ${PYTHON_BASE}
+LABEL org.opencontainers.image.title="nova-runtime" \
+      org.opencontainers.image.description="NOVA dashboard and agent workers in one image" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/yahyeameer/novaagent"
+
+RUN apt-get -o Acquire::Retries=3 update \
+ && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates git procps ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=sqlite /opt/libsqlite3.so.0 /usr/local/lib/libsqlite3.so.0
+RUN printf '/usr/local/lib\n' > /etc/ld.so.conf.d/000-sqlite.conf && ldconfig \
+ && python3 -c "import sqlite3; assert sqlite3.sqlite_version_info >= (3, 51, 3), sqlite3.sqlite_version"
+
+COPY --from=deps /opt/venv /opt/venv
+
+ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/opt/nova \
+    HERMES_PYTHON=/opt/venv/bin/python \
+    HERMES_DISABLE_LAZY_INSTALLS=1 \
+    NOVA_HOME=/var/lib/nova/home \
+    HERMES_HOME=/var/lib/nova/home \
+    NOVA_BUNDLE=/var/lib/nova/bundle \
+    NOVA_BIND_HOST=127.0.0.1 \
+    NOVA_BIND_PORT=8787 \
+    NOVA_LOG_FORMAT=json
+
+# What is left out is listed in Dockerfile.nova-runtime.dockerignore.
+WORKDIR /opt/nova
+COPY . /opt/nova/
+COPY deploy/docker/entrypoint.sh /usr/local/bin/nova-entrypoint
+COPY deploy/docker/healthcheck.py /usr/local/bin/nova-healthcheck
+COPY deploy/docker/supervise.py /usr/local/bin/nova-supervise
+
+# Which code this is. There is no .git in the image, so without a stamp the runtime calls itself
+# "unknown", NOVA cannot check it is a supported version, and it may offer to update itself.
+# The base version is the one the adapter is verified against, set at every upstream sync.
+ARG NOVA_REVISION=0000000000000000000000000000000000000000
+RUN python scripts/write_install_stamp.py --output install-stamp.json --commit "${NOVA_REVISION}" \
+      --base-version "$(python -c 'from nova.runtime.hermes.compat import VERIFIED_AGAINST as v; print(v)')" \
+      --distance 0 --source ci --distribution docker --update-mechanism external
+
+# The code stays owned by root, so an agent cannot edit the policy hook that governs it.
+RUN printf '#!/bin/sh\nexec /opt/venv/bin/python -m nova "$@"\n' > /usr/local/bin/nova \
+ && printf '#!/bin/sh\nexec /opt/venv/bin/python -m hermes_cli.main "$@"\n' > /usr/local/bin/hermes \
+ && chmod 0755 /usr/local/bin/nova /usr/local/bin/hermes /usr/local/bin/nova-entrypoint \
+               /usr/local/bin/nova-healthcheck /usr/local/bin/nova-supervise \
+ && useradd --system --home-dir /var/lib/nova/home --uid 10001 --user-group nova \
+ && NOVA_HOME=/tmp/check HERMES_HOME=/tmp/check \
+    python -c "import boto3, anthropic, mcp, croniter, yaml, nova.cli, hermes_cli.main" \
+ && rm -rf /tmp/check /var/lib/nova && install -d -o nova -g nova /var/lib/nova
+
+USER 10001:10001
+EXPOSE 8787
+VOLUME ["/var/lib/nova"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["/usr/local/bin/nova-healthcheck"]
+ENTRYPOINT ["/usr/local/bin/nova-entrypoint"]
+CMD ["up"]
