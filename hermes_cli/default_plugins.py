@@ -308,6 +308,20 @@ def fetch_policy(home: Path) -> str:
     return "allowed" if allowed else "denied"
 
 
+def defaults_policy(home: Path) -> str:
+    """:func:`fetch_policy` for the unattended defaults alone (NOVA): ``plugins.install_defaults: false``
+    in *home*'s config declines them without also refusing the dependencies and platforms it asked for."""
+    policy = fetch_policy(home)
+    if policy != "allowed":
+        return policy
+    from gateway.config_loader import read_yaml_layers
+    try:
+        plugins = read_yaml_layers(home).get("plugins")
+    except Exception:  # health: allow BLE001 -- same verdict fetch_policy gives an unreadable config
+        return "unreadable"
+    return "denied" if isinstance(plugins, dict) and plugins.get("install_defaults") is False else policy
+
+
 def fetch_allowed(home: Path) -> bool:
     return fetch_policy(home) == "allowed"
 
@@ -403,7 +417,7 @@ def _install_defaults_for_homes(
     The defaults a start waits for (:func:`start_waits_for`) go first in every home; *on_start_ready* is then
     called with the outcome so far and the platform defaults still pending, before those install."""
     summary: dict = {"installed": [], "owed": []}
-    policies = {home: fetch_policy(home) for home in target_homes}
+    policies = {home: defaults_policy(home) for home in target_homes}
     summary["owed"] += [str(home) for home, policy in policies.items() if policy == "unreadable"]
     homes = [home for home, policy in policies.items() if policy == "allowed"]
     if _allowed_out is not None:
@@ -737,7 +751,7 @@ def spawn_install(home: Optional[Path] = None) -> bool:
     # v0.23.6 processes cache hermes_cli._subprocess_compat at boot before reap_in_background existed.
     reap = getattr(importlib.import_module("hermes_cli._subprocess_compat"), "reap_in_background", None)
     root = Path(dependency_home_root())
-    if home is not None and fetch_policy(home) == "denied":
+    if home is not None and defaults_policy(home) == "denied":
         return False
     in_flight = _pass_in_flight(root)
     if not in_flight:
@@ -826,7 +840,7 @@ def step_install_default_plugins() -> dict:
         homes = list(dependency_homes())
         if any(_is_remote_config_backend(home) for home in homes):
             return {"ok": True, "skipped": "remote-config-backend"}
-        policies = {home: fetch_policy(home) for home in homes}
+        policies = {home: defaults_policy(home) for home in homes}
         if homes and all(policy == "denied" for policy in policies.values()):
             return {"ok": True, "skipped": "lazy-installs-disabled"}
         root = Path(dependency_home_root())
@@ -852,7 +866,7 @@ def step_install_default_plugins() -> dict:
 
 __all__ = [
     "DEFAULT_ENSURE_TIMEOUT", "ENSURE_EXIT_OK", "ENSURE_EXIT_OWED", "ENSURE_EXIT_SKIPPED",
-    "ENSURE_EXIT_TIMEOUT", "PROFILE_CREATE_ENSURE_TIMEOUT", "default_entries", "ensure_defaults",
+    "ENSURE_EXIT_TIMEOUT", "PROFILE_CREATE_ENSURE_TIMEOUT", "default_entries", "defaults_policy", "ensure_defaults",
     "fetch_allowed", "fetch_policy", "install_and_record", "install_defaults",
     "install_defaults_all_homes", "installer_lock", "installing_in_background", "main", "refresh_in_background",
     "spawn_install", "start_waits_for",

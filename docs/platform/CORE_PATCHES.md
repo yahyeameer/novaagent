@@ -15,6 +15,11 @@ the change probably belongs in `nova/`.
 | 2 | `pyproject.toml` | `pyyaml==6.0.3` kept as a direct dependency | Upstream unified YAML on ruamel and dropped PyYAML; `nova/` is stdlib + PyYAML by rule and imports it in 13 modules | None — a dependency, not a seam. Porting `nova/` to ruamel is the alternative | **Low.** One line; re-check at each upstream merge that the pin still matches the lockfile |
 | 3 | `.github/blob-size-allowlist.txt` | Three upstream files allowed, temporarily | The sync merge adds them in one PR and the large-file check judges them as new; upstream added them over many small PRs | None — a one-time effect of syncing ~17,000 commits | **None.** Remove the lines after the sync merges; an unchanged file needs no entry |
 | 4 | `.github/workflows/ci.yaml` | `detect` job `timeout-minutes` 1 → 5 | Classifying the ~18,000-file sync diff takes about a minute, the job is cancelled, every test job is skipped and the required-checks gate fails | None — a one-time effect of the size of this sync | **None.** Revert to 1 after the sync merges; ordinary PRs classify in seconds |
+| 5 | `hermes_cli/kanban_db.py`, `kanban_db_connect.py`, `kanban_tenant.py` | Tenant as a boundary: one binding per process, scoped reads, guarded writes, tenant-scoped idempotency | Upstream's `tasks.tenant` is a label; NOVA runs several customers' work on one board | A scope the board applies to every connection | **High.** Upstream edits these files constantly, and a missed site leaks rather than fails. `tests/hermes_cli/test_multitenant_execution.py` is the check |
+| 6 | `hermes_cli/kanban_db_dispatch.py`, `kanban_db_respawn_guard.py`, `gateway/kanban_watchers_dispatcher.py` | Per-tenant concurrency cap, fair ordering, and backoff after a failed run | One customer's backlog or crash loop must not consume the dispatcher | A pluggable admission policy | **High.** 1.0 moved the respawn guard to its own file, which is where the backoff now lives |
+| 7 | `gateway/session_kanban.py` | `bind_worker_context` binds the card's tenant before its first board connection | 1.0 runs cards in a gateway-owned worker that opens the board before exporting `HERMES_TENANT`, so the worker saw every tenant | A hook before the worker's first connect | **High.** This broke with no merge conflict and no failing test |
+| 8 | `hermes_cli/default_plugins.py`, `default_plugins_ensure.py` | `plugins.install_defaults: false` declines the default plugins for one home | 1.0 downloads its catalogue's default plugins into every profile and enables them; doing so also reloaded plugins under a running card, which then lost `knowledge_search` | A switch narrower than `security.allow_lazy_installs`, which also refuses dependencies an agent needs | **Medium.** One function and six call sites |
+| 9 | `.github/workflows/*`, `.github/actions/*` | Upstream's `blacksmith-*` runners mapped to GitHub-hosted ones | This repository has no access to those runners, so every job would queue forever | None — CI infrastructure | **Medium.** Mechanical; redo the mapping at each sync |
 
 ## Not counted here
 
@@ -22,6 +27,7 @@ Paths that do not exist upstream and therefore cannot conflict:
 
 - `nova/**`, `deploy/**`, `docs/nova/**`, `customer/**`
 - `tests/nova/**`
+- `nova/runtime/hermes/mcp_servers.yaml` — the MCP server list upstream shipped as `optional-mcps/` and deleted in 1.0
 - `scripts/check_protected_identifiers.py`
 
 Brand-owned files replaced wholesale and resolved by the `merge=brandours` driver

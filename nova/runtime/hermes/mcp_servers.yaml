@@ -1,0 +1,349 @@
+# The MCP servers a NOVA agent can be granted.
+#
+# NOVA-owned. Hermes shipped this list as `optional-mcps/` until 1.0 deleted it (upstream
+# a789234d31); these are the 66 entries as they last stood there, so a bundle that granted
+# one before the upgrade compiles to the same `mcp_servers` block after it.
+#
+# Presence here is the approval signal: adding a server means a reviewed PR. Every entry is
+# reached over HTTP. Nothing here clones, builds or runs a process on the host.
+#
+# auth: `oauth` (the runtime stores a consent), `api_key` (the profile's .env holds
+# MCP_<NAME>_API_KEY) or `none`. `oauth:` is a pre-registered client block for a vendor
+# without dynamic registration; its secrets stay ${VAR} references, never values.
+
+airtable:
+  description: Bases, tables, and records from your Airtable workspace.
+  source: https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server
+  url: https://mcp.airtable.com/mcp
+  auth: oauth
+algolia:
+  description: 'Algolia search: indices, analytics, and settings (read-only).'
+  source: https://www.algolia.com/doc/guides/model-context-protocol/productivity-mcp
+  url: https://mcp.algolia.com/mcp
+  auth: oauth
+alltrails:
+  description: 'AllTrails: find hikes and trails with reviews and ratings.'
+  source: https://www.alltrails.com/mcp
+  url: https://www.alltrails.com/mcp
+  auth: none
+amplitude:
+  description: 'Amplitude analytics: charts, dashboards, experiments, flags.'
+  source: https://amplitude.com/docs/amplitude-ai/amplitude-mcp
+  url: https://mcp.amplitude.com/mcp
+  auth: oauth
+asana:
+  description: Tasks, projects, and goals from your Asana workspace.
+  source: https://developers.asana.com/docs/integrating-with-asanas-mcp-server
+  url: https://mcp.asana.com/v2/mcp
+  auth: oauth
+  oauth:
+    client_id: ${ASANA_CLIENT_ID}
+    client_secret: ${ASANA_CLIENT_SECRET}
+    redirect_host: localhost
+    redirect_port: 27890
+atlassian:
+  description: Jira issues and Confluence pages via Atlassian's hosted remote MCP.
+  source: https://support.atlassian.com/rovo/docs/getting-started-with-the-atlassian-remote-mcp-server/
+  url: https://mcp.atlassian.com/v1/mcp/authv2
+  auth: oauth
+attio:
+  description: CRM records, lists, and notes in Attio.
+  source: https://attio.com/help/apps/other-apps/using-the-attio-mcp-server
+  url: https://mcp.attio.com/mcp
+  auth: oauth
+aws-knowledge:
+  description: Authoritative AWS docs, API references, and best practices.
+  source: https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server/
+  url: https://knowledge-mcp.global.api.aws
+  auth: none
+betterstack:
+  description: 'Better Stack: logs, uptime monitors, incidents, and status pages.'
+  source: https://betterstack.com/docs/getting-started/integrations/mcp/
+  url: https://mcp.betterstack.com
+  auth: oauth
+buildkite:
+  description: CI/CD pipelines, builds, and test results from Buildkite.
+  source: https://buildkite.com/docs/apis/mcp-server
+  url: https://mcp.buildkite.com/mcp
+  auth: oauth
+calendly:
+  description: Scheduling links, events, and invitees from Calendly.
+  source: https://developer.calendly.com/calendly-mcp-server
+  url: https://mcp.calendly.com
+  auth: oauth
+canva:
+  description: Create, search, and manage Canva designs.
+  source: https://www.canva.dev/docs/mcp/
+  url: https://mcp.canva.com/mcp
+  auth: oauth
+circleci:
+  description: 'CircleCI: diagnose build failures, read logs, rerun workflows.'
+  source: https://circleci.com/docs/guides/toolkit/circleci-mcp-overview/
+  url: https://mcp.circleci.com/v1/mcp
+  auth: oauth
+clickup:
+  description: Tasks, docs, and workspaces in ClickUp.
+  source: https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server
+  url: https://mcp.clickup.com/mcp
+  auth: oauth
+close:
+  description: 'Sales CRM: leads, opportunities, calls, and emails.'
+  source: https://help.close.com/docs/mcp-server
+  url: https://mcp.close.com/mcp
+  auth: oauth
+cloudflare:
+  description: Full Cloudflare API access via the official remote MCP.
+  source: https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/
+  url: https://mcp.cloudflare.com/mcp?codemode=false
+  auth: oauth
+cloudinary:
+  description: Upload, search, and transform media assets in Cloudinary.
+  source: https://cloudinary.com/documentation/cloudinary_llm_mcp
+  url: https://asset-management.mcp.cloudinary.com/mcp
+  auth: oauth
+comfy-cloud:
+  description: Generate images, video, audio, and 3D on Comfy Cloud.
+  source: https://docs.comfy.org/agent-tools/cloud
+  url: https://cloud.comfy.org/mcp
+  auth: oauth
+context7:
+  description: Up-to-date, version-specific library docs and code examples.
+  source: https://context7.com/docs/resources/all-clients
+  url: https://mcp.context7.com/mcp
+  auth: none
+craft:
+  description: 'Craft: structured docs, tasks, and personal knowledge base.'
+  source: https://support.craft.do/hc/en-us/articles/29455875123101
+  url: https://mcp.craft.do/my/mcp
+  auth: oauth
+datadog:
+  description: Logs, monitors, dashboards, and incidents from Datadog.
+  source: https://docs.datadoghq.com/bits_ai/mcp_server/
+  url: https://mcp.datadoghq.com/api/unstable/mcp-server/mcp
+  auth: oauth
+deepwiki:
+  description: Ask questions about any public GitHub repo (Devin's DeepWiki).
+  source: https://docs.devin.ai/work-with-devin/deepwiki-mcp
+  url: https://mcp.deepwiki.com/mcp
+  auth: none
+dropbox:
+  description: Search, read, and manage files in Dropbox.
+  source: https://help.dropbox.com/integrations/connect-dropbox-mcp-server
+  url: https://mcp.dropbox.com/mcp
+  auth: oauth
+figma:
+  description: Official Figma remote MCP — design context, Code Connect, and write-to-canvas via https://mcp.figma.com/mcp
+    (OAuth).
+  source: https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/
+  url: https://mcp.figma.com/mcp
+  auth: oauth
+fireflies:
+  description: Meeting transcripts, summaries, and action items.
+  source: https://docs.fireflies.ai/getting-started/mcp-configuration
+  url: https://api.fireflies.ai/mcp
+  auth: oauth
+gamma:
+  description: 'Gamma: generate and edit AI presentations, docs, and sites.'
+  source: https://developers.gamma.app/docs/gamma-mcp-server
+  url: https://mcp.gamma.app/mcp
+  auth: oauth
+gitlab:
+  description: 'GitLab: issues, merge requests, pipelines, and repo context.'
+  source: https://docs.gitlab.com/user/model_context_protocol/mcp_server/
+  url: https://gitlab.com/api/v4/mcp
+  auth: oauth
+globalping:
+  description: Ping, traceroute, DNS, and HTTP tests from global probes.
+  source: https://github.com/jsdelivr/globalping-mcp-server
+  url: https://mcp.globalping.dev/mcp
+  auth: oauth
+grafana:
+  description: Query metrics, logs, dashboards, alerts, and incidents from Grafana Cloud.
+  source: https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/
+  url: https://mcp.grafana.com/mcp
+  auth: oauth
+hugging_face:
+  description: Models, datasets, Spaces, and papers from the Hugging Face Hub.
+  source: https://huggingface.co/docs/hub/agents-mcp
+  url: https://huggingface.co/mcp
+  auth: oauth
+indeed:
+  description: Search jobs and listings on Indeed.
+  source: https://docs.indeed.com/indeed-mcp
+  url: https://mcp.indeed.com/claude/mcp
+  auth: oauth
+intercom:
+  description: Conversations, tickets, and customer data from Intercom.
+  source: https://developers.intercom.com/docs/guides/mcp
+  url: https://mcp.intercom.com/mcp
+  auth: oauth
+kiwi:
+  description: 'Kiwi.com flight search: itineraries with direct booking links.'
+  source: https://www.kiwi.com/stories/kiwi-mcp-connector/
+  url: https://mcp.kiwi.com
+  auth: none
+klaviyo:
+  description: 'Klaviyo marketing: campaigns, flows, segments, and reporting.'
+  source: https://developers.klaviyo.com/en/docs/klaviyo_mcp_server
+  url: https://mcp.klaviyo.com/mcp?core-tools-only=true&disable-tools-with-user-generated-content=true
+  auth: oauth
+linear:
+  description: Find, create, and update Linear issues, projects, and comments.
+  source: https://linear.app/docs/mcp
+  url: https://mcp.linear.app/mcp
+  auth: oauth
+microsoft-learn:
+  description: Official Microsoft, Azure, and .NET docs and code samples.
+  source: https://learn.microsoft.com/en-us/training/support/mcp-get-started
+  url: https://learn.microsoft.com/api/mcp
+  auth: none
+miro:
+  description: Read and edit Miro boards, diagrams, and frames.
+  source: https://developers.miro.com/docs/connecting-to-miro-mcp
+  url: https://mcp.miro.com/
+  auth: oauth
+mixpanel:
+  description: 'Mixpanel analytics: events, funnels, retention, dashboards.'
+  source: https://docs.mixpanel.com/docs/mcp
+  url: https://mcp.mixpanel.com/mcp
+  auth: oauth
+monday:
+  description: Boards, items, docs, and workflows in monday.com.
+  source: https://developer.monday.com/apps/docs/mondaycom-mcp-integration
+  url: https://mcp.monday.com/mcp
+  auth: oauth
+motherduck:
+  description: 'MotherDuck: query DuckDB cloud warehouses with SQL.'
+  source: https://motherduck.com/docs/key-tasks/ai-and-motherduck/mcp-setup/
+  url: https://api.motherduck.com/mcp
+  auth: oauth
+n8n-official:
+  description: Connect to your n8n instance's official MCP server with browser OAuth.
+  source: https://docs.n8n.io/connect/connect-to-n8n-mcp-server/
+  url: ${N8N_MCP_SERVER_URL}
+  auth: oauth
+neon:
+  description: 'Neon serverless Postgres: projects, branches, and SQL.'
+  source: https://neon.com/docs/ai/neon-mcp-server
+  url: https://mcp.neon.tech/mcp
+  auth: oauth
+netlify:
+  description: Sites, deploys, and env vars via Netlify's hosted MCP.
+  source: https://docs.netlify.com/build/build-with-ai/agent-setup-guides/agent-setup-overview/
+  url: https://netlify-mcp.netlify.app/mcp
+  auth: oauth
+notion:
+  description: Pages and databases from your Notion workspace.
+  source: https://developers.notion.com/docs/mcp
+  url: https://mcp.notion.com/mcp
+  auth: oauth
+paypal:
+  description: Payments, invoices, and subscriptions via PayPal's hosted MCP.
+  source: https://developer.paypal.com/tools/mcp-server/
+  url: https://mcp.paypal.com/sse
+  auth: oauth
+plaid:
+  description: 'Plaid dashboard: integrations, Items, and usage debugging.'
+  source: https://plaid.com/docs/resources/mcp/
+  url: https://api.dashboard.plaid.com/mcp/
+  auth: oauth
+postman:
+  description: Postman workspaces, collections, environments, and APIs.
+  source: https://learning.postman.com/docs/reference/postman-api/postman-mcp-server/postman-mcp-remote-server/
+  url: https://mcp.postman.com/minimal
+  auth: oauth
+prisma-postgres:
+  description: Create and manage Prisma Postgres databases.
+  source: https://www.prisma.io/docs/postgres/integrations/mcp-server
+  url: https://mcp.prisma.io/mcp
+  auth: oauth
+railway:
+  description: 'Railway: projects, services, deployments, and environments.'
+  source: https://docs.railway.com/guides/mcp-server
+  url: https://mcp.railway.com
+  auth: oauth
+rentahuman:
+  description: Find people and manage real-world work through RentAHuman.
+  source: https://rentahuman.ai/docs#mcp
+  url: https://rentahuman.ai/api/mcp
+  auth: oauth
+robinhood:
+  description: 'Robinhood agentic trading: portfolio, balances, and orders.'
+  source: https://robinhood.com/us/en/support/articles/agentic-trading-overview/
+  url: https://agent.robinhood.com/mcp/trading
+  auth: oauth
+semgrep:
+  description: Scan code for security vulnerabilities with Semgrep.
+  source: https://semgrep.dev/docs/mcp
+  url: https://mcp.semgrep.ai/mcp
+  auth: oauth
+sentry:
+  description: Issues, stack traces, and error context from Sentry.
+  source: https://docs.sentry.io/product/sentry-mcp/
+  url: https://mcp.sentry.dev/mcp
+  auth: oauth
+square:
+  description: Catalog, orders, and payments via Square's hosted MCP.
+  source: https://developer.squareup.com/docs/mcp
+  url: https://mcp.squareup.com/sse
+  auth: oauth
+strava:
+  description: 'Strava: activities, fitness trends, training load (read-only).'
+  source: https://support.strava.com/en-us/articles/15401531-strava-mcp-connector
+  url: https://mcp.strava.com/mcp
+  auth: oauth
+stripe:
+  description: Payments, customers, and invoices via Stripe's hosted MCP.
+  source: https://docs.stripe.com/mcp
+  url: https://mcp.stripe.com
+  auth: oauth
+supabase:
+  description: Database, auth, and storage from your Supabase projects.
+  source: https://supabase.com/docs/guides/ai-tools/mcp
+  url: https://mcp.supabase.com/mcp
+  auth: oauth
+todoist:
+  description: Manage Todoist tasks and projects.
+  source: https://www.todoist.com/help/articles/todoist-mcp-server
+  url: https://ai.todoist.net/mcp
+  auth: oauth
+trivago:
+  description: 'trivago hotel search: compare prices by city and dates.'
+  source: https://mcp.trivago.com/mcp
+  url: https://mcp.trivago.com/mcp
+  auth: none
+twelve-data:
+  description: Stocks, forex, and crypto market data from Twelve Data.
+  source: https://twelvedata.com/docs
+  url: https://mcp.twelvedata.com/mcp
+  auth: oauth
+twilio-docs:
+  description: Twilio developer docs search (public beta, read-only).
+  source: https://www.twilio.com/docs/ai/mcp
+  url: https://mcp.twilio.com/docs
+  auth: none
+unreal-engine:
+  description: Drive the Unreal Engine 5.8 editor over its local MCP server.
+  source: https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor
+  url: http://127.0.0.1:8000/mcp
+  auth: none
+vercel:
+  description: Deployments, logs, and projects via Vercel's hosted MCP.
+  source: https://vercel.com/docs/mcp
+  url: https://mcp.vercel.com
+  auth: oauth
+webflow:
+  description: Sites, CMS collections, and pages via Webflow's hosted MCP.
+  source: https://developers.webflow.com/mcp/reference/getting-started
+  url: https://mcp.webflow.com/mcp
+  auth: oauth
+wolfram:
+  description: Wolfram|Alpha computation, math, and curated knowledge.
+  source: https://www.wolfram.com/agent-tools/
+  url: https://agenttools.wolfram.com/mcp
+  auth: none
+wordpress-com:
+  description: 'WordPress.com: posts, pages, drafts, stats, and comments.'
+  source: https://developer.wordpress.com/docs/mcp/
+  url: https://public-api.wordpress.com/wpcom/v2/mcp/v1
+  auth: oauth

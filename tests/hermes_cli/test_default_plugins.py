@@ -38,6 +38,19 @@ def installs(monkeypatch):
     return calls
 
 
+def test_a_home_can_decline_the_defaults_and_keep_its_other_installs(tmp_path, monkeypatch, installs):
+    """NOVA: ``plugins.install_defaults: false`` skips the unattended pass for that home only."""
+    monkeypatch.setattr(default_plugins, "_live_catalog_unreachable", lambda: False)
+    declined, other = tmp_path / "declined", tmp_path / "other"
+    for home in (declined, other):
+        home.mkdir()
+    (declined / "config.yaml").write_text("plugins:\n  install_defaults: false\n", encoding="utf-8")
+
+    default_plugins._install_defaults_for_homes([declined, other], entries=[_entry("accent-picker")], say=lambda _m: None)
+    assert installs == [(other, "accent-picker")]
+    assert default_plugins.fetch_allowed(declined)
+
+
 def test_a_tree_the_left_core_migrator_could_not_enable_is_owed_not_settled(tmp_path, installs):
     """The left-core migrator placed a default plugin's tree but its enable was refused (its ``left-core.placed-*``
     marker); nobody enabled or disabled it since. The default pass retries it instead of recording that tree as

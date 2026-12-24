@@ -458,7 +458,7 @@ def test_a_viewer_may_not_read_an_agent_s_configuration(api):
 def test_the_toolset_registry_is_the_runtimes_own(api):
     """Read from toolsets.TOOLSETS rather than listed in NOVA, for the same reason the
     channel catalogue is read from plugin manifests: a second copy drifts invisibly."""
-    import toolsets as runtime_toolsets
+    from tools import toolsets as runtime_toolsets
 
     assert {t["id"] for t in api.runtime.toolsets()} == set(runtime_toolsets.TOOLSETS)
     web = next(t for t in api.runtime.toolsets() if t["id"] == "web")

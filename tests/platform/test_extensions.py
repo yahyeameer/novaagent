@@ -12,8 +12,9 @@ that a grant lands in the *bundle* and reaches the profile only through material
 a browser consent NOVA cannot perform. A green tick beside one of those would be a claim
 that the agent can call it. It cannot, and the warning says so.
 
-The catalogue itself is the runtime's; these tests assert the shape NOVA puts around it,
-not its contents, so a runtime upgrade that adds a server does not fail them.
+The MCP list is NOVA's (``nova/runtime/hermes/mcp_servers.yaml``) and the plugin list is the
+runtime's; these tests assert the shape NOVA puts around them, not their contents, so adding
+a server or upgrading the runtime does not fail them.
 """
 
 from __future__ import annotations
@@ -83,10 +84,24 @@ def _first(kind: str):
 # -- the catalogue -------------------------------------------------------------
 
 
-def test_the_catalogue_comes_from_the_runtime():
+def test_both_catalogues_are_populated():
     known = catalogue()
-    assert known.mcp, "the runtime ships an MCP catalogue and NOVA should be reading it"
+    assert known.mcp, "NOVA ships an MCP catalogue and should be reading it"
     assert known.plugins, "the runtime ships plugins and NOVA should be reading them"
+    assert not known.detail
+
+
+def test_every_mcp_server_compiles_to_a_url_and_never_a_command():
+    """No entry may clone, build or run a process on the host as a side effect of a grant."""
+    for entry in catalogue().mcp:
+        spec = AgentSpec.parse({"id": "x", "extensions": {"mcp": [entry.id]}})
+        servers, _, problems = extension_sections(spec)
+        assert not problems
+        block = servers[entry.id]
+        # Loopback is an app the operator runs beside the agent, reached and not started.
+        assert block["url"].startswith(("https://", "http://127.0.0.1:", "${"))
+        assert not {"command", "args"} & set(block)
+        assert not entry.installs
 
 
 def test_every_mcp_entry_names_the_toolset_it_creates():
@@ -174,10 +189,10 @@ def test_the_policy_plugin_is_never_dropped_when_plugins_are_granted(live):
     that passes review by inspection and enforces nothing.
     """
     live["api"].write(f"/platform/v1/agents/{AGENT}/plugins", ADMIN,
-                      {"plugin": "google_meet", "state": "enable"})
+                      {"plugin": "disk-cleanup", "state": "enable"})
     enabled = (_profile_config(live["home"]).get("plugins") or {}).get("enabled") or []
     assert "nova-policy" in enabled
-    assert "google_meet" in enabled
+    assert "disk-cleanup" in enabled
 
 
 def test_a_plugin_can_be_disabled(live):
@@ -190,7 +205,7 @@ def test_a_plugin_can_be_disabled(live):
 def test_returning_a_plugin_to_default_clears_both_lists(live):
     for state in ("enable", "disable", "default"):
         live["api"].write(f"/platform/v1/agents/{AGENT}/plugins", ADMIN,
-                          {"plugin": "google_meet", "state": state})
+                          {"plugin": "disk-cleanup", "state": state})
     assert "extensions" not in _agent_yaml(live["root"])
 
 
@@ -241,27 +256,16 @@ def test_a_plugin_the_runtime_does_not_ship_is_refused(live):
 def test_an_unknown_plugin_state_is_refused(live):
     response = live["api"].write(
         f"/platform/v1/agents/{AGENT}/plugins", ADMIN,
-        {"plugin": "google_meet", "state": "sometimes"},
+        {"plugin": "disk-cleanup", "state": "sometimes"},
     )
     assert response.status == 400
-
-
-def test_a_server_needing_a_host_install_is_not_installed_silently():
-    """It clones a repository and runs a build. That is a host act, not a side effect."""
-    entry = next((e for e in catalogue().mcp if e.installs), None)
-    if entry is None:
-        pytest.skip("this runtime ships no install-based MCP server")
-    spec = AgentSpec.parse({"id": "x", "extensions": {"mcp": [entry.id]}})
-    servers, _, problems = extension_sections(spec)
-    assert entry.id not in servers
-    assert any("hermes mcp install" in p["reason"] for p in problems)
 
 
 def test_a_viewer_cannot_grant_anything(live):
     server = _first("oauth")
     for path, body in (
         (f"/platform/v1/agents/{AGENT}/mcp", {"server": server.id, "granted": True}),
-        (f"/platform/v1/agents/{AGENT}/plugins", {"plugin": "google_meet", "state": "enable"}),
+        (f"/platform/v1/agents/{AGENT}/plugins", {"plugin": "disk-cleanup", "state": "enable"}),
     ):
         assert live["api"].write(path, VIEWER, body).status == 403
     assert "extensions" not in _agent_yaml(live["root"])
@@ -323,10 +327,31 @@ def test_an_unknown_agent_is_a_404(live):
 # -- credentials ---------------------------------------------------------------
 
 
-def test_an_api_key_server_contributes_a_writable_credential_slot(live):
-    entry = next((e for e in catalogue().mcp if e.auth == "api_key" and e.credentials), None)
-    if entry is None:
-        pytest.skip("this runtime ships no api_key MCP server")
+@pytest.fixture
+def api_key_server(tmp_path, monkeypatch):
+    """The shipped list has no api_key server today; the path it takes must still work."""
+    from nova.runtime.hermes import extensions
+
+    listing = tmp_path / "mcp_servers.yaml"
+    listing.write_text(yaml.safe_dump({
+        "keyed": {"description": "d", "url": "https://keyed.example/mcp", "auth": "api_key"},
+    }))
+    monkeypatch.setattr(extensions, "MCP_SERVERS_FILE", listing)
+    yield next(e for e in catalogue(refresh=True).mcp if e.id == "keyed")
+    monkeypatch.undo()
+    catalogue(refresh=True)
+
+
+def test_an_api_key_server_references_its_key_and_never_holds_it(api_key_server):
+    spec = AgentSpec.parse({"id": "x", "extensions": {"mcp": ["keyed"]}})
+    servers, _, _ = extension_sections(spec)
+    assert servers["keyed"]["headers"] == {
+        "Authorization": f"Bearer ${{{api_key_server.credentials[0].name}}}"
+    }
+
+
+def test_an_api_key_server_contributes_a_writable_credential_slot(live, api_key_server):
+    entry = api_key_server
     live["api"].write(f"/platform/v1/agents/{AGENT}/mcp", ADMIN,
                       {"server": entry.id, "granted": True})
     bundle = load_bundle(live["root"])
@@ -352,12 +377,10 @@ def test_an_oauth_server_contributes_no_credential_slot(live):
     assert not [s for s in slots if s["source"] == f"mcp:{server.id}"]
 
 
-def test_revoking_a_server_revokes_the_right_to_write_its_key(live):
+def test_revoking_a_server_revokes_the_right_to_write_its_key(live, api_key_server):
     from nova.credentials import writable_names
 
-    entry = next((e for e in catalogue().mcp if e.auth == "api_key" and e.credentials), None)
-    if entry is None:
-        pytest.skip("this runtime ships no api_key MCP server")
+    entry = api_key_server
     live["api"].write(f"/platform/v1/agents/{AGENT}/mcp", ADMIN,
                       {"server": entry.id, "granted": True})
     granted = writable_names(load_bundle(live["root"]), AGENT)

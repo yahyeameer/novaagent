@@ -136,6 +136,11 @@ def test_hard_limits_compile_to_the_exact_keys_the_runtime_reads():
     }
 
 
+def test_an_undeclared_subagent_cap_is_still_a_cap():
+    """The runtime's own default is unlimited, so saying nothing has to say something."""
+    assert build_config(_agent())["delegation"] == {"max_iterations": 250}
+
+
 def test_soft_wrapup_compiles_to_run_budget_seconds():
     config = build_config(_agent(soft_wrapup_after_seconds=1800))
     assert config["agent"]["run_budget_seconds"] == 1800

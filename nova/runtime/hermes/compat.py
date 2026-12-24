@@ -3,8 +3,8 @@
 The adapter calls ``kanban_db.create_task`` with fifteen keyword arguments, reads the
 ``tasks`` table by column name, copies a plugin onto the ``pre_tool_call`` hook and writes
 config keys that specific call sites read. Every one of those was verified against Hermes
-**0.21.1** — and nothing recorded that, so an upstream change surfaced on a customer's host
-at task-submission time rather than at ``nova apply``.
+**1.0.8**. Recording that is what lets ``nova apply`` name an upstream change, instead of a
+customer's host finding it at task-submission time.
 
 The runtime already has the idea: a plugin manifest declares ``requires_hermes`` and the
 loader skips cleanly on a mismatch rather than dying mid-register. This is the same idea
@@ -22,12 +22,12 @@ import re
 from typing import Optional
 
 #: The version every call site in this adapter was verified against.
-VERIFIED_AGAINST = "0.21.1"
+VERIFIED_AGAINST = "1.0.8"
 
-#: Verified exactly at 0.21.x. A different minor is where the interfaces this adapter
+#: Verified exactly at 1.0.x. A different minor is where the interfaces this adapter
 #: reaches through — the kanban schema, the plugin contract, the config keys — are free to
 #: move, so that is the boundary worth naming.
-SUPPORTED_MAJOR_MINOR = (0, 21)
+SUPPORTED_MAJOR_MINOR = (1, 0)
 
 _VERSION = re.compile(r"^\s*v?(\d+)\.(\d+)(?:\.(\d+))?")
 

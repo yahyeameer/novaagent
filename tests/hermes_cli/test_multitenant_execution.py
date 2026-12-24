@@ -17,6 +17,7 @@ fresh dispatcher has to notice and recover it.
 from __future__ import annotations
 
 import collections
+import json
 import os
 import subprocess
 import sys
@@ -60,6 +61,7 @@ def board(tmp_path, monkeypatch):
 def _unbound_tenant():
     """Each test starts unscoped; tests bind explicitly with ``kt.use``."""
     token = kt._ACTIVE.set(None)
+    kt.bind_process(None)
     try:
         yield
     finally:
@@ -195,6 +197,48 @@ def test_worker_subprocess_inherits_its_boundary(board):
     assert "foreign None" in out
     assert "own B work" in out
     assert "visible ['B work']" in out
+
+
+def test_gateway_hosted_worker_is_scoped_on_every_thread(board):
+    """Hermes 1.0 runs a card in the gateway's managed worker, not in the spawned process.
+
+    That worker opens the board before it exports HERMES_TENANT, and the tenant is adopted
+    from the environment only once per process, on the first connect. Nothing fails when the
+    binding is missed: the worker just sees every tenant. A bare thread is checked too, since
+    tools run on threads that need not carry the binding context.
+    """
+    conn = kbc.connect()
+    a = kb.create_task(conn, title="A secret", tenant="tenant-a", assignee="ops")
+    b = kb.create_task(conn, title="B work", tenant="tenant-b", assignee="ops")
+    task = kb.claim_task(conn, b)
+    conn.commit()
+    context = {
+        "task_id": b, "board": "default", "db": str(kb.kanban_db_path()),
+        "run_id": task.current_run_id, "claim_lock": task.claim_lock,
+        "workspace": str(board), "workspaces_root": str(board), "profile": "ops",
+        "branch": None, "tenant": "tenant-b", "goal_mode": False, "max_runtime_seconds": None,
+    }
+    frame = {"policy": {"source": "kanban", "kanban_json": json.dumps(context)}}
+
+    script = (
+        "import json, sys, threading\n"
+        "from gateway.session_kanban import bind_worker_context\n"
+        "from hermes_cli import kanban_db as kb, kanban_db_connect as kbc\n"
+        "bind_worker_context(json.loads(sys.argv[1]))\n"
+        "def look(where):\n"
+        "    conn = kbc.connect()\n"
+        f"    print(where, kb.get_task(conn, {a!r}), sorted(t.title for t in kb.list_tasks(conn)))\n"
+        "look('main')\n"
+        "t = threading.Thread(target=look, args=('thread',)); t.start(); t.join()\n"
+    )
+    env = {**os.environ, "HERMES_HOME": str(board), "PYTHONPATH": str(REPO_ROOT)}
+    env.pop("HERMES_TENANT", None)
+    done = subprocess.run(
+        [sys.executable, "-c", script, json.dumps(frame)],
+        capture_output=True, text=True, env=env, timeout=120, check=False)
+
+    assert "main None ['B work']" in done.stdout, done.stderr
+    assert "thread None ['B work']" in done.stdout
 
 
 # ---------------------------------------------------------------------------

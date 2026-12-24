@@ -51,8 +51,12 @@ def test_fresh_install_prefers_nova(tmp_path):
 
 
 def test_unset_fields_are_omitted_so_runtime_defaults_apply():
+    """Except the two runtime defaults NOVA refuses: unattended plugins, uncapped subagents."""
     config = M.build_config(_spec())
-    assert config == {}
+    assert config == {
+        "plugins": {"install_defaults": False},
+        "delegation": {"max_iterations": M.DEFAULT_CHILD_TURNS},
+    }
 
 
 def test_limits_compile_to_runtime_keys():

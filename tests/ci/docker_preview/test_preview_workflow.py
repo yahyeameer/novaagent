@@ -226,11 +226,10 @@ def test_only_auth_and_publish_use_an_environment():
         "auth": "trusted-automation", "publish": "container-publish"}
 
 
-def test_pr_code_is_built_only_on_the_blacksmith_runner():
+def test_every_job_runs_on_a_github_hosted_runner():
+    """NOVA: this repository has no Blacksmith runners, so a job asking for one never starts."""
     runners = {name: spec.get("runs-on") for name, spec in jobs().items()}
-    assert runners.get("build") == "blacksmith-8vcpu-ubuntu-2404"
-    assert runners and {name: r for name, r in runners.items() if name != "build"} == {
-        name: "ubuntu-24.04" for name in runners if name != "build"}
+    assert "build" in runners and set(runners.values()) == {"ubuntu-24.04"}
 
 
 def test_every_job_is_time_bounded():

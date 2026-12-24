@@ -14,6 +14,7 @@ guards it.
 from __future__ import annotations
 
 import pytest
+import yaml
 
 from nova.policy import compile_policy
 from nova.runtime.hermes.materialize import (
@@ -52,10 +53,19 @@ def test_the_knowledge_plugin_is_enabled_only_when_installed():
     assert plugins_section(policy=False, knowledge=False) == {}
 
 
-def test_no_plugin_block_is_written_when_no_plugin_is_installed():
-    """An empty ``plugins`` key would be an explicit "enable nothing", which is different
+def test_no_enable_list_is_written_when_no_plugin_is_installed():
+    """An empty ``enabled`` would be an explicit "enable nothing", which is different
     from saying nothing and letting the runtime's own defaults stand."""
-    assert "plugins" not in build_config(_agent(), policy=False, knowledge=False)
+    assert "enabled" not in build_config(_agent(), policy=False, knowledge=False)["plugins"]
+
+
+def test_the_runtimes_default_plugins_are_declined_for_every_agent(tmp_path):
+    """Asserted against the runtime's own reader: a key it ignored would look the same here."""
+    from hermes_cli.default_plugins import defaults_policy
+
+    config = build_config(_agent(), policy=True, knowledge=False)
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert defaults_policy(tmp_path) == "denied"
 
 
 def test_neither_plugin_asks_to_override_a_built_in_tool():

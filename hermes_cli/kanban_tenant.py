@@ -42,6 +42,7 @@ from typing import Any, Iterator, Optional
 __all__ = [
     "TenantViolation",
     "bind",
+    "bind_process",
     "current",
     "from_env",
     "normalize",
@@ -58,6 +59,11 @@ _log = logging.getLogger("hermes.kanban.tenant")
 _ACTIVE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "hermes_kanban_tenant", default=None
 )
+
+#: The tenant that owns this whole process, for a worker that runs one tenant's card. The
+#: contextvar alone does not cover a worker: a tool running on a thread that did not copy
+#: the binding context would see no tenant and run unscoped.
+_PROCESS: Optional[str] = None
 
 #: Environment variable the dispatcher already exports to every worker
 #: (``kanban_db_dispatch`` sets it from ``task.tenant``). Reusing it means a
@@ -100,14 +106,24 @@ def normalize(value: Any) -> Optional[str]:
 
 
 def current() -> Optional[str]:
-    """The tenant bound for this context, or ``None`` when unscoped."""
-    return _ACTIVE.get()
+    """The tenant bound for this context, else for this process, else ``None`` (unscoped)."""
+    active = _ACTIVE.get()
+    return active if active is not None else _PROCESS
 
 
 def bind(tenant: Any) -> contextvars.Token:
     """Bind the ambient tenant. Prefer :func:`use`; this is for entry points
     that own the whole process (a worker ``main``) and never need to unbind."""
     return _ACTIVE.set(normalize(tenant))
+
+
+def bind_process(tenant: Any) -> None:
+    """Bind ``tenant`` for every thread of a process that serves one tenant only.
+
+    Never call this in the gateway or the dispatcher: they serve every tenant.
+    """
+    global _PROCESS
+    _PROCESS = normalize(tenant)
 
 
 @contextlib.contextmanager
@@ -125,11 +141,11 @@ def use(tenant: Any) -> Iterator[Optional[str]]:
 
 
 def from_env() -> Optional[str]:
-    """Bind from ``HERMES_TENANT`` and return it. Called by worker entry points,
-    which the dispatcher already launches with that variable set."""
+    """Bind this process from ``HERMES_TENANT`` and return it. The variable is only ever
+    set for a process that belongs to one tenant: a worker, or a command it ran."""
     tenant = normalize(os.environ.get(ENV_VAR))
     if tenant is not None:
-        _ACTIVE.set(tenant)
+        bind_process(tenant)
     return tenant
 
 

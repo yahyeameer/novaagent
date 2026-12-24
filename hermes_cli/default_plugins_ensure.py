@@ -250,7 +250,7 @@ def _ensure_child_work(run_id: str, home: Optional[Path], *, say: Callable[[str]
     outcome: dict = {"installed": [], "owed": []}
     try:
         target_homes = list(dependency_homes()) if home is None else [Path(home)]
-        policies = {h: _dp.fetch_policy(h) for h in target_homes}
+        policies = {h: _dp.defaults_policy(h) for h in target_homes}
         dependencies_owed = (_sync_desktop_dependencies(root, say)
                              if home is None and _desktop_dependencies_pending(root, policies) else [])
         allowed_homes = [h for h, policy in policies.items() if policy == "allowed"]
@@ -431,7 +431,7 @@ def _record_settled_only(
     try:
         with _dp.installer_lock(wait):
             homes = list(dependency_homes()) if subset is None else list(subset)
-            policies = {home: _dp.fetch_policy(home) for home in homes}
+            policies = {home: _dp.defaults_policy(home) for home in homes}
             owed = [str(home) for home, policy in policies.items() if policy == "unreadable"]
             allowed = [home for home, policy in policies.items() if policy == "allowed"]
             still_pending = _dp._pending_names(allowed, entries)
@@ -499,7 +499,7 @@ def ensure_defaults(
     emit: Callable[[str], None] = say if say is not None else (lambda msg: print(msg, file=sys.stderr))
 
     target_homes = list(dependency_homes()) if homes is None else [Path(h) for h in homes]
-    policies = {home: _dp.fetch_policy(home) for home in target_homes}
+    policies = {home: _dp.defaults_policy(home) for home in target_homes}
     if target_homes and all(policy == "denied" for policy in policies.values()):
         return ENSURE_EXIT_SKIPPED, _ensure_payload("skipped", [], [], [], t0)
 

@@ -265,7 +265,7 @@ def _scan(text: str) -> list[str]:
     if not text:
         return []
     try:
-        from tools.threat_patterns import scan_for_threats
+        from approval.threat_patterns import scan_for_threats
     except Exception:
         return []
     try:

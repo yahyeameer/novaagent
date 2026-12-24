@@ -204,7 +204,7 @@ def test_patch_drift_is_tolerated():
     assert compat_check(f"{major}.{minor}.99") == []
 
 
-@pytest.mark.parametrize("version", ["0.22.0", "1.0.0", "0.20.9"])
+@pytest.mark.parametrize("version", ["0.21.1", "1.1.0", "2.0.0"])
 def test_a_different_minor_warns(version):
     warnings = compat_check(version)
     assert warnings and "verified" in warnings[0]

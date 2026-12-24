@@ -189,7 +189,10 @@ def bind_worker_context(frame):
         if value:
             env[key] = value
     from hermes_cli.kanban_db_connect import connect_closing
-    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db as kb, kanban_tenant
+    # NOVA: before the first connect. Connecting adopts ``HERMES_TENANT`` once per process and the
+    # variable is only exported below, so without this the worker would run unscoped for its whole life.
+    kanban_tenant.bind_process(context['tenant'])
     with connect_closing(Path(context['db'])) as conn:
         with kb.write_txn(conn):
             task = kb.get_task(conn, context['task_id'])
