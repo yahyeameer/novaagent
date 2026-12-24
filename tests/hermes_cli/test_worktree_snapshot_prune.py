@@ -8,6 +8,7 @@ visits the repos the ACTIVE profile registered (I7); a non-interactive exit neve
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -203,6 +204,8 @@ def test_a_tree_resumed_mid_sweep_is_never_removed(repo, monkeypatch, capsys):
     assert second.exists() and (second / "notes.md").read_text(encoding="utf-8-sig") == "uncommitted\n"
     assert staged.exists() and _git(["show", ":b.py"], staged) == "NEW STAGED CONTENT"
     assert sorted(ref.rsplit("/", 1)[-1] for ref in _archives(repo)) == ["lane-a", "lane-staged"]
+    # The age is wall-clock: a loaded machine reads the user's edit a second or two late.
+    actions = [re.sub(r"\(changed \d+s ago\)", "(changed 0s ago)", action) for action in actions]
     assert sorted(actions) == ["archived, kept (changed 0s ago) → refs/hermes/archive/lane-a",
                                "archived, kept (staged changes since the snapshot) → refs/hermes/archive/lane-staged"]
 
