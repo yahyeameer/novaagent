@@ -109,6 +109,7 @@ class HermesRuntime(AgentRuntime):
     ) -> None:
         self.paths = HermesPaths(home=Path(home)) if home is not None else HermesPaths.resolve(env)
         self.tenant_id = tenant_id
+        self._refuse_foreign_home()
 
     @property
     def capabilities(self) -> RuntimeCapabilities:
@@ -120,6 +121,33 @@ class HermesRuntime(AgentRuntime):
 
     def limit_facts(self) -> tuple:
         return LIMIT_FACTS
+
+    def owners(self) -> frozenset[str]:
+        return frozenset(_materialize.home_owners(self.paths).values())
+
+    def _refuse_foreign_home(self) -> None:
+        """Refuse a home that holds any other tenant's agent.
+
+        :func:`_materialize.check_tenant` catches two tenants declaring the *same* agent id.
+        Different ids slipped past it, and everything beside the profiles is shared: the agent
+        list, schedules, the knowledge index, the call store and the signing key. Checked on
+        construction because reading that home is as much a crossing as writing to it.
+        """
+        if not self.tenant_id:
+            return
+        foreign = {
+            agent: owner
+            for agent, owner in _materialize.home_owners(self.paths).items()
+            if owner != self.tenant_id
+        }
+        if foreign:
+            agent, owner = min(foreign.items())
+            raise RuntimeAdapterError(
+                f"runtime home {self.paths.home} already belongs to tenant {owner!r} "
+                f"(agent {agent!r}), but this bundle is for {self.tenant_id!r}. One deployment "
+                "serves one tenant: use a separate NOVA_HOME per tenant. If both were applied "
+                f"here in the past, move {owner!r}'s profiles to their own home first"
+            )
 
     # -- agents ---------------------------------------------------------------
 
@@ -247,13 +275,15 @@ class HermesRuntime(AgentRuntime):
                 detail={**detail, "note_length": len(note)},
             ) as outcome:
                 decision = _decide.decide(
-                    self.paths.home, task_id, action, actor=actor, reason=reason, note=note
+                    self.paths.home, task_id, action, actor=actor, reason=reason, note=note,
+                    tenant_id=self.tenant_id,
                 )
                 outcome.update(decision.to_dict())
             return decision
 
         decision = _decide.decide(
-            self.paths.home, task_id, action, actor=actor, reason=reason, note=note
+            self.paths.home, task_id, action, actor=actor, reason=reason, note=note,
+            tenant_id=self.tenant_id,
         )
         audit.record(
             "work.decided",

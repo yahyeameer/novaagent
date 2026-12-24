@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from hermes_cli import kanban_tenant
 from hermes_cli.kanban_constants import (
     DEFAULT_CLAIM_TTL_SECONDS,
     VALID_BLOCK_KINDS,
@@ -1147,6 +1148,7 @@ def create_task(
     from hermes_cli.kanban_db_graph import initial_task_state, inherit_creator_origin
     from hermes_cli.kanban_pr_acceptance import validate_contract
 
+    tenant = kanban_tenant.for_new_work(tenant)
     completion_contract = validate_contract(completion_contract)
     model_override, provider_override = _validate_model_override(model_override, provider_override)
     reasoning_effort = normalize_reasoning_effort(reasoning_effort)
@@ -1183,12 +1185,9 @@ def create_task(
     # The idempotency lookup used to live here — outside the write transaction,
     # and matching on the key alone. Both were wrong:
     #
-    #   * outside the txn, two concurrent creators both missed and both
-    #     inserted (the old comment conceded this: "may insert twice");
-    #   * keyed globally, tenant B submitting its own "nightly-export" was
-    #     handed tenant A's task id, so B's work silently never ran and B held
-    #     a live handle to A's card.
-    #
+    #   * outside the txn, two concurrent creators both missed and inserted;
+    #   * keyed globally, tenant B's own "nightly-export" got tenant A's task id,
+    #     so B's work never ran and B held a live handle to A's card.
     # It now runs inside the txn below, scoped to the RESOLVED tenant (which
     # initial_task_state may inherit from parents), backed by a UNIQUE index so
     # a loser of the race is rejected by the database rather than by a lookup
@@ -1351,7 +1350,9 @@ def _missing_task_ids(conn: sqlite3.Connection, ids: Iterable[str]) -> list[str]
     if not ids:
         return []
     placeholders = ",".join("?" * len(ids))
-    rows = conn.execute(f"SELECT id FROM tasks WHERE id IN ({placeholders})", ids).fetchall()
+    clause, params = _tenant_scope()
+    rows = conn.execute(
+        f"SELECT id FROM tasks WHERE id IN ({placeholders}){clause}", (*ids, *params)).fetchall()
     present = {r["id"] for r in rows}
     return [p for p in ids if p not in present]
 
@@ -1401,8 +1402,6 @@ def _tenant_scope(tenant: Any = None, *, alias: str = "") -> tuple[str, tuple]:
     TUI, every pre-existing test) are byte-for-byte unaffected. See
     :mod:`hermes_cli.kanban_tenant`.
     """
-    from hermes_cli import kanban_tenant
-
     return kanban_tenant.scope_clause(tenant, alias=alias)
 
 
@@ -1427,8 +1426,6 @@ def _guard(conn: sqlite3.Connection, task_id: str, operation: str, tenant: Any =
     "forbidden" for a row that exists and "not found" for one that does not
     would confirm other tenants' task ids to anyone who guessed one.
     """
-    from hermes_cli import kanban_tenant
-
     if kanban_tenant.current() is None and kanban_tenant.normalize(tenant) is None:
         return True  # unscoped: historical single-tenant behaviour
     if task_visible(conn, task_id, tenant):
@@ -1463,16 +1460,12 @@ def list_tasks(
 ) -> list[Task]:
     if status is not None and status not in VALID_STATUSES:
         raise ValueError(f"status must be one of {sorted(VALID_STATUSES)}")
-    # An explicit tenant still wins (the dispatcher and admin tooling pass one
-    # deliberately); otherwise inherit the bound tenant so a listing made inside
-    # a tenant context cannot enumerate the whole board.
-    from hermes_cli import kanban_tenant
-
-    tenant = kanban_tenant.resolve(tenant)
-    query = "SELECT * FROM tasks WHERE 1=1"
-    params: list[Any] = []
+    # An unbound caller may name a tenant; a bound one lists only its own, whatever it names.
+    clause, scope_params = _tenant_scope(tenant)
+    query = f"SELECT * FROM tasks WHERE 1=1{clause}"
+    params: list[Any] = [*scope_params]
     for col, val in (
-        ("assignee", _canonical_assignee(assignee)), ("status", status), ("tenant", tenant),
+        ("assignee", _canonical_assignee(assignee)), ("status", status),
         ("session_id", session_id), ("workflow_template_id", workflow_template_id),
         ("current_step_key", current_step_key),
     ):
@@ -1737,7 +1730,7 @@ def add_comment(conn: sqlite3.Connection, task_id: str, author: str, body: str) 
 
 
 def _require_task(conn: sqlite3.Connection, task_id: str) -> None:
-    if not conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
+    if not task_visible(conn, task_id):
         raise ValueError(f"unknown task {task_id}")
 
 
@@ -1980,7 +1973,9 @@ def _json_or_null(obj: Any) -> Optional[str]:
 
 def _task_status(conn: sqlite3.Connection, task_id: str) -> Optional[str]:
     """Current ``tasks.status`` for ``task_id``, or ``None`` when no such row."""
-    row = conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    clause, params = _tenant_scope()
+    row = conn.execute(
+        f"SELECT status FROM tasks WHERE id = ?{clause}", (task_id, *params)).fetchone()
     return row["status"] if row else None
 
 
@@ -2126,9 +2121,10 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
     with write_txn(conn):
         # Before the todo scan so a wake landing in ``todo`` is promoted this call.
         promoted += wake_due_scheduled(conn, int(time.time()))
+        clause, params = _tenant_scope()
         todo_rows = conn.execute(
             "SELECT id, status, consecutive_failures, max_retries "
-            "FROM tasks WHERE status IN ('todo', 'blocked')"
+            f"FROM tasks WHERE status IN ('todo', 'blocked'){clause}", params,
         ).fetchall()
         for row in todo_rows:
             task_id = row["id"]
@@ -3980,7 +3976,7 @@ def build_worker_context(conn: sqlite3.Connection, task_id: str) -> str:
     _ctx_header(lines, task)
     _ctx_attachments(lines, list_attachments(conn, task_id))
     _ctx_prior_attempts(lines, conn, task_id, now)
-    _ctx_parent_results(lines, conn, task_id, now)
+    _ctx_parent_results(lines, conn, task, now)
     _ctx_role_history(lines, conn, task, now)
     _ctx_comments(lines, list_comments(conn, task_id), now)
     return "\n".join(lines).rstrip() + "\n"
@@ -3990,17 +3986,18 @@ def build_worker_context(conn: sqlite3.Connection, task_id: str) -> str:
 
 def board_stats(conn: sqlite3.Connection) -> dict:
     """Per-status + per-assignee counts and the oldest ``ready`` age (staleness signal)."""
+    clause, params = _tenant_scope()
     by_status: dict[str, int] = {}
     for row in conn.execute(
         "SELECT status, COUNT(*) AS n FROM tasks "
-        "WHERE status != 'archived' GROUP BY status"
+        f"WHERE status != 'archived'{clause} GROUP BY status", params,
     ):
         by_status[row["status"]] = int(row["n"])
 
     by_assignee = _counts_by_assignee(conn)
 
     oldest_row = conn.execute(
-        "SELECT MIN(created_at) AS ts FROM tasks WHERE status = 'ready'"
+        f"SELECT MIN(created_at) AS ts FROM tasks WHERE status = 'ready'{clause}", params,
     ).fetchone()
     now = int(time.time())
     oldest_ready_age = (
@@ -4018,11 +4015,12 @@ def board_stats(conn: sqlite3.Connection) -> dict:
 
 def _counts_by_assignee(conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
     """``{assignee: {status: n}}`` over non-archived tasks."""
+    clause, params = _tenant_scope()
     counts: dict[str, dict[str, int]] = {}
     for row in conn.execute(
         "SELECT assignee, status, COUNT(*) AS n FROM tasks "
-        "WHERE status != 'archived' AND assignee IS NOT NULL "
-        "GROUP BY assignee, status"
+        f"WHERE status != 'archived' AND assignee IS NOT NULL{clause} "
+        "GROUP BY assignee, status", params,
     ):
         counts.setdefault(row["assignee"], {})[row["status"]] = int(row["n"])
     return counts
@@ -4221,10 +4219,11 @@ def latest_run(conn: sqlite3.Connection, task_id: str) -> Optional[Run]:
 def latest_summary(conn: sqlite3.Connection, task_id: str) -> Optional[str]:
     """Newest non-empty run summary, or None. Workers hand off via ``summary`` and
     leave ``tasks.result`` NULL, so views need this or a done task looks empty."""
+    clause, params = _tenant_scope()
     row = conn.execute(
         "SELECT summary FROM task_runs "
-        "WHERE task_id = ? AND summary IS NOT NULL AND summary != '' "
-        "ORDER BY COALESCE(ended_at, started_at) DESC, id DESC LIMIT 1", (task_id,),
+        f"WHERE task_id = ? AND summary IS NOT NULL AND summary != ''{clause} "
+        "ORDER BY COALESCE(ended_at, started_at) DESC, id DESC LIMIT 1", (task_id, *params),
     ).fetchone()
     return row["summary"] if row else None
 
@@ -4236,6 +4235,7 @@ def latest_summaries(conn: sqlite3.Connection, task_ids: Iterable[str]) -> dict[
     if not ids:
         return {}
     placeholders = ",".join("?" for _ in ids)
+    clause, params = _tenant_scope()
     rows = conn.execute(
         f"""
         SELECT task_id, summary FROM (
@@ -4246,10 +4246,10 @@ def latest_summaries(conn: sqlite3.Connection, task_ids: Iterable[str]) -> dict[
                    ) AS rn
               FROM task_runs
              WHERE task_id IN ({placeholders})
-               AND summary IS NOT NULL AND summary != ''
+               AND summary IS NOT NULL AND summary != ''{clause}
         ) WHERE rn = 1
         """,
-        ids,
+        (*ids, *params),
     ).fetchall()
     return {r["task_id"]: r["summary"] for r in rows}
 

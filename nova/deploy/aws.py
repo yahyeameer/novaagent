@@ -374,6 +374,13 @@ def parse_infrastructure(
                 field=f"infrastructure.{name}",
                 source=doc.source,
             )
+    if spec.secret_prefix and not spec.secret_prefix.endswith("/"):
+        raise SpecError(
+            f"must end with '/': {spec.secret_prefix!r} also matches the secrets of any tenant "
+            "whose name starts the same way",
+            field="infrastructure.secret_prefix",
+            source=doc.source,
+        )
     for model_id in spec.bedrock_model_ids:
         if "*" in model_id:
             raise SpecError(

@@ -1036,6 +1036,10 @@ class AgentRuntime(ABC):
         is laid out is the adapter's business and nobody else's.
         """
 
+    def owners(self) -> frozenset[str]:
+        """The tenants whose agents this runtime home holds. Empty for a fresh one."""
+        return frozenset()
+
     def never_archive(self) -> tuple[str, ...]:
         """File and directory names inside the state location that NOVA must not archive.
 

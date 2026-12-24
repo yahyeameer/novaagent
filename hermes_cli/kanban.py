@@ -1235,7 +1235,10 @@ def _cmd_notify_unsubscribe(args: argparse.Namespace) -> int:
 
 
 def _cmd_log(args: argparse.Namespace) -> int:
-    content = kb.read_worker_log(args.task_id, tail_bytes=args.tail)
+    content = None
+    with kbc.connect_closing() as conn:
+        if kb._guard(conn, args.task_id, "read_worker_log"):
+            content = kb.read_worker_log(args.task_id, tail_bytes=args.tail)
     if content is None:
         return _err(f"(no log for {args.task_id} — task may not have spawned yet)")
     sys.stdout.write(content)

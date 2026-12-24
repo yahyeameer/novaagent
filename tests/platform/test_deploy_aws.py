@@ -26,6 +26,7 @@ from nova.deploy.aws import (
     render_tfvars,
     write_tfvars,
 )
+from nova._fields import Doc
 from nova.errors import SpecError
 from nova.spec.deployment import DeploymentSpec
 
@@ -122,7 +123,6 @@ def test_an_integration_id_must_be_a_role_name():
 
 def test_a_wildcard_model_id_is_refused():
     """A wildcard here grants every model in the region, including ones nobody priced."""
-    from nova._fields import Doc
 
     with pytest.raises(SpecError, match="grants every model in the region"):
         parse_infrastructure(Doc({"bedrock_model_ids": ["anthropic.*"]}))
@@ -296,6 +296,21 @@ def test_the_boundary_denies_self_escalation():
     iam = (MODULE / "iam.tf").read_text(encoding="utf-8")
     assert "NeverSelfEscalate" in iam
     assert '"iam:*"' in iam
+
+
+def test_a_secret_prefix_that_covers_a_similarly_named_tenant_is_refused():
+    assert parse_infrastructure(Doc({"secret_prefix": "nova/acme/"})).secret_prefix == "nova/acme/"
+    with pytest.raises(SpecError, match="starts the same"):
+        parse_infrastructure(Doc({"secret_prefix": "nova/acme"}))
+
+
+def test_the_runtime_cannot_read_another_tenants_parameters_or_secrets():
+    """In an account serving two tenants. The AWS-managed Session Manager policy grants
+    ssm:GetParameter on every parameter, so the boundary is what has to withhold it."""
+    iam = (MODULE / "iam.tf").read_text(encoding="utf-8")
+    assert not [line for line in iam.splitlines() if line.strip().startswith('"ssm:GetParameter')]
+    variables = (MODULE / "variables.tf").read_text(encoding="utf-8")
+    assert 'endswith(var.secret_prefix, "/")' in variables
 
 
 def test_the_instance_takes_no_inbound_traffic():

@@ -37,6 +37,7 @@ import contextlib
 import contextvars
 import logging
 import os
+import sqlite3
 from typing import Any, Iterator, Optional
 
 __all__ = [
@@ -44,7 +45,9 @@ __all__ = [
     "bind",
     "bind_process",
     "current",
+    "for_new_work",
     "from_env",
+    "guard_writes",
     "normalize",
     "row_tenant_matches",
     "scope_clause",
@@ -150,10 +153,27 @@ def from_env() -> Optional[str]:
 
 
 def resolve(explicit: Any = None) -> Optional[str]:
-    """The tenant an operation should run under: an explicit argument if given,
-    otherwise the ambient one."""
+    """The tenant an operation should run under: the bound one, else an explicit argument.
+
+    A binding is never widened by naming someone else. ``tenant`` is a parameter of the agent's
+    own kanban tools, so an explicit value inside a bound process may be a model's.
+    """
+    bound = current()
+    return bound if bound is not None else normalize(explicit)
+
+
+def for_new_work(explicit: Any = None) -> Optional[str]:
+    """The tenant new work is stamped with. A bound process creates only for its own."""
     chosen = normalize(explicit)
-    return chosen if chosen is not None else current()
+    bound = current()
+    if bound is None:
+        return chosen
+    if chosen is not None and chosen != bound:
+        raise TenantViolation(
+            "this process works for one tenant and cannot create work for another; "
+            "leave tenant unset"
+        )
+    return bound
 
 
 def scope_clause(
@@ -178,6 +198,8 @@ def scope_clause(
                 "would run unscoped across every tenant on the board"
             )
         return "", ()
+    if normalize(explicit) not in (None, tenant):
+        return " AND 0", ()  # bound to one tenant and asked for another: nothing matches
     prefix = f"{alias}." if alias else ""
     return f" AND {prefix}{column} IS ?", (tenant,)
 
@@ -189,7 +211,61 @@ def row_tenant_matches(row_tenant: Any, explicit: Any = None) -> bool:
     needlessly expensive to re-query.
     """
     tenant = resolve(explicit)
+    if normalize(explicit) not in (None, tenant):
+        return False
     return tenant is None or normalize(row_tenant) == tenant
+
+
+#: Tables whose rows hang off the task named by their ``task_id``.
+_CHILD_TABLES = (
+    "task_events", "task_runs", "task_comments", "task_attachments", "kanban_notify_subs",
+)
+
+
+def guard_writes(conn: sqlite3.Connection) -> sqlite3.Connection:
+    """Make this connection unable to change another tenant's rows. No-op unless the process
+    is bound (:func:`bind_process`).
+
+    The backstop behind the per-function guards. Upstream has some thirty writers on this
+    board and adds more each release, and one that misses its guard leaks silently. TEMP
+    triggers live in this connection alone, so the dispatcher and the schema are untouched.
+
+    Sweeps such as ``recompute_ready`` walk the whole board, so touching a foreign row skips
+    that row. Putting something new on a foreign task fails instead, because a caller told
+    its comment was saved must not be lied to.
+    """
+    if _PROCESS is None:
+        return conn
+    # Trigger bodies take no bound parameters, so the id is embedded as a quoted literal.
+    own = "'" + _PROCESS.replace("'", "''") + "'"
+    refuse = "SELECT RAISE(ABORT, 'no such task for this tenant')"
+    skip = "SELECT RAISE(IGNORE)"
+
+    def foreign(column: str) -> str:
+        return f"EXISTS (SELECT 1 FROM main.tasks WHERE id = {column} AND tenant IS NOT {own})"
+
+    rules = [
+        ("tasks", "INSERT", f"NEW.tenant IS NOT {own}", refuse),
+        ("tasks", "UPDATE", f"OLD.tenant IS NOT {own}", skip),
+        ("tasks", "UPDATE", f"OLD.tenant IS {own} AND NEW.tenant IS NOT {own}", refuse),
+        ("tasks", "DELETE", f"OLD.tenant IS NOT {own}", skip),
+        ("task_links", "INSERT", f"{foreign('NEW.parent_id')} OR {foreign('NEW.child_id')}", refuse),
+        ("task_links", "DELETE", f"{foreign('OLD.parent_id')} OR {foreign('OLD.child_id')}", skip),
+    ]
+    for table in _CHILD_TABLES:
+        # Events and runs are bookkeeping a sweep writes beside the row it was refused.
+        on_insert = skip if table in ("task_events", "task_runs") else refuse
+        rules += [
+            (table, "INSERT", foreign("NEW.task_id"), on_insert),
+            (table, "UPDATE", f"{foreign('OLD.task_id')} OR {foreign('NEW.task_id')}", skip),
+            (table, "DELETE", foreign("OLD.task_id"), skip),
+        ]
+    for index, (table, verb, when, action) in enumerate(rules):
+        conn.execute(
+            f"CREATE TEMP TRIGGER IF NOT EXISTS tenant_guard_{index} "
+            f"BEFORE {verb} ON main.{table} WHEN {when} BEGIN {action}; END"
+        )
+    return conn
 
 
 def deny(operation: str, task_id: str, *, row_tenant: Any = None) -> None:

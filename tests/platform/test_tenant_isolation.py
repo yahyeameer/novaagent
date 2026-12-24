@@ -297,3 +297,155 @@ def test_strict_tenancy_still_refuses_another_tenants_row(tmp_path, monkeypatch)
     _seed_board(home, [("t_other", "theirs", "globex")])
     assert work.get_task(home, "t_other", tenant_id="acme") is None
     assert work.list_tasks(home, tenant_id="acme") == []
+
+
+# ---------------------------------------------------------------------------
+# One home, two tenants whose agents have different names
+# ---------------------------------------------------------------------------
+
+def renamed_bundle(tmp_path, tenant: str):
+    """The example bundle for ``tenant`` with no agent id in common with the original."""
+    bundle = bundle_for(tmp_path, tenant)
+    return replace(
+        bundle, agents=tuple(replace(a, id=f"{tenant}-{a.id}") for a in bundle.agents))
+
+
+def test_a_second_tenant_is_refused_even_with_different_agent_names(tmp_path):
+    """The per-profile check compared only agents of the same name. Different names were let
+    in beside the first tenant's, sharing its document index, call store and signing key."""
+    home = tmp_path / "home"
+    home.mkdir()
+    deploy(home, bundle_for(tmp_path, "acme"))
+    before = sorted(p.name for p in (home / "profiles").iterdir())
+
+    with pytest.raises(RuntimeAdapterError, match="belongs to tenant 'acme'"):
+        deploy(home, renamed_bundle(tmp_path, "globex"))
+    assert sorted(p.name for p in (home / "profiles").iterdir()) == before
+
+
+def test_another_tenants_control_plane_cannot_open_the_home(tmp_path):
+    """Reading is a crossing too: agent list, logs, schedules and credential names."""
+    home = tmp_path / "home"
+    home.mkdir()
+    deploy(home, bundle_for(tmp_path, "acme"))
+    with pytest.raises(RuntimeAdapterError, match="belongs to tenant 'acme'"):
+        HermesRuntime(home=home, tenant_id="globex")
+    assert HermesRuntime(home=home, tenant_id="acme").owners() == {"acme"}
+
+
+# ---------------------------------------------------------------------------
+# Acting on work, and restoring a backup
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def board_home(tmp_path, monkeypatch):
+    pytest.importorskip("hermes_cli.kanban_db")
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    return home
+
+
+@pytest.mark.parametrize("action", ["release", "reject", "resume", "annotate"])
+def test_a_dashboard_cannot_act_on_another_tenants_task(board_home, action):
+    """Reads were scoped and the four buttons were not, so a known id was enough. ``annotate``
+    writes text the other tenant's worker reads as its operator's instruction."""
+    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db_connect as kbc
+
+    def snapshot(conn):
+        return [tuple(r) for t in ("tasks", "task_events", "task_comments")
+                for r in conn.execute(f"SELECT * FROM {t}")]
+
+    with kbc.connect_closing() as conn:
+        theirs = kb.create_task(
+            conn, title="globex work", tenant="globex", initial_status="blocked")
+        before = snapshot(conn)
+
+    runtime = HermesRuntime(home=board_home, tenant_id="acme")
+    audit = AuditLog(board_home / "audit.jsonl", tenant_id="acme")
+    ask = dict(actor="mallory", audit=audit, correlation_id="c", reason="r", note="n")
+    refused = runtime.decide_work(theirs, action, **ask)
+    missing = runtime.decide_work("t_nothere", action, **ask)
+
+    assert not refused.applied
+    assert refused.reason == missing.reason, "the answer confirms the id exists"
+    with kbc.connect_closing() as conn:
+        assert snapshot(conn) == before
+
+
+def test_the_buttons_still_work_on_what_the_board_shows(board_home):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db_connect as kbc
+
+    with kbc.connect_closing() as conn:
+        shown = [
+            kb.create_task(conn, title="own", tenant="acme", initial_status="blocked"),
+            kb.create_task(conn, title="from chat, unstamped", initial_status="blocked"),
+        ]
+    runtime = HermesRuntime(home=board_home, tenant_id="acme")
+    audit = AuditLog(board_home / "audit.jsonl", tenant_id="acme")
+    for task_id in shown:
+        assert runtime.get_task(task_id) is not None
+        assert runtime.decide_work(
+            task_id, "resume", actor="dana", audit=audit, correlation_id="c").applied
+
+
+def test_a_backup_cannot_be_restored_into_another_tenants_home(tmp_path):
+    from nova.backup import create, restore
+    from nova.errors import NovaError
+
+    homes = {}
+    for tenant in ("acme", "globex"):
+        homes[tenant] = tmp_path / f"home-{tenant}"
+        homes[tenant].mkdir()
+        deploy(homes[tenant], bundle_for(tmp_path, tenant))
+    archive = tmp_path / "globex.tar.gz"
+    create(homes["globex"], archive, tenant_id="globex")
+    marker = HermesPaths(home=homes["acme"]).provenance_path("operations")
+    before = marker.read_bytes()
+
+    owners = HermesRuntime(home=homes["acme"]).owners()
+    for dry_run in (True, False):
+        with pytest.raises(NovaError, match="belongs to 'acme'"):
+            restore(archive, homes["acme"], owners=owners, dry_run=dry_run)
+    assert marker.read_bytes() == before
+    restore(archive, homes["globex"], owners=HermesRuntime(home=homes["globex"]).owners())
+
+
+def test_a_restore_does_not_widen_who_can_read_a_signing_key(tmp_path):
+    from nova.backup import create, restore
+
+    home, fresh = tmp_path / "home", tmp_path / "fresh"
+    (home / "nova").mkdir(parents=True)
+    key = home / "nova" / "signing.key"
+    key.write_text("k", encoding="utf-8")
+    key.chmod(0o600)
+    archive = tmp_path / "a.tar.gz"
+    create(home, archive, tenant_id="acme")
+    restore(archive, fresh)
+    assert (fresh / "nova" / "signing.key").stat().st_mode & 0o777 == 0o600
+
+
+def test_work_goes_to_the_deployments_own_board_not_the_environments(tmp_path, monkeypatch):
+    """Two clients on one server, each with its own NOVA_HOME. The runtime finds its board from
+    HERMES_HOME, so both clients' work was written to whichever board that named."""
+    pytest.importorskip("hermes_cli.kanban_db")
+    from nova.runtime.base import WorkItem
+
+    ours, other = tmp_path / "acme", tmp_path / "other"
+    ours.mkdir()
+    other.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(other))
+    runtime = HermesRuntime(home=ours, tenant_id="acme")
+    audit = AuditLog(ours / "audit.jsonl", tenant_id="acme")
+    item = WorkItem(key="q:1", title="acme payroll", body="", assignee="ops", tenant_id="acme")
+
+    placed = runtime.submit_work([item], audit=audit, correlation_id="c").items[0]
+
+    assert [t.title for t in runtime.list_tasks()] == ["acme payroll"]
+    assert not (other / "kanban.db").exists()
+    assert runtime.decide_work(
+        placed.task_id, "annotate", actor="dana", audit=audit, correlation_id="c", note="n"
+    ).applied
+    assert not (other / "kanban.db").exists()

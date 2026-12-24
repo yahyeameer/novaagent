@@ -16,6 +16,7 @@ from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_db_dispatch as kbd
 from hermes_cli import kanban_db_workspace as kbw
+from hermes_cli.kanban_tenant import scope_clause
 from hermes_cli.kanban_output import _err, _fmt_ts, _print_json
 
 
@@ -253,11 +254,12 @@ def _cmd_watch(args: argparse.Namespace) -> int:
     def tick():
         nonlocal cursor
         with kbc.connect_closing() as conn:
+            clause, params = scope_clause(alias="t")
             rows = conn.execute(
                 "SELECT e.id, e.task_id, e.kind, e.payload, e.created_at,        t.assignee, "
-                "t.tenant FROM task_events e LEFT JOIN tasks t ON t.id = e.task_id WHERE e.id > ? "
-                "ORDER BY e.id ASC LIMIT 200",
-                (cursor,),
+                "t.tenant FROM task_events e LEFT JOIN tasks t ON t.id = e.task_id "
+                f"WHERE e.id > ?{clause} ORDER BY e.id ASC LIMIT 200",
+                (cursor, *params),
             ).fetchall()
         for r in rows:
             cursor = max(cursor, int(r["id"]))

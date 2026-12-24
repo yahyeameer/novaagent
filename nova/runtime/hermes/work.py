@@ -143,6 +143,19 @@ def _columns(connection: sqlite3.Connection) -> str:
     return ", ".join(usable) if usable else "id, title, status"
 
 
+def belongs_to(row_tenant: str, tenant_id: str) -> bool:
+    """Whether a row stamped ``row_tenant`` is ``tenant_id``'s to see and to act on.
+
+    The one rule for a single row, shared with :mod:`nova.runtime.hermes.decide`: a button
+    must work on exactly the tasks the board shows.
+    """
+    if not tenant_id:
+        return True
+    if not row_tenant:
+        return not _strict_tenancy()
+    return row_tenant == tenant_id
+
+
 def list_tasks(
     home: Path, *, agent_id: str = "", limit: int = 200, tenant_id: str = ""
 ) -> list[TaskView]:
@@ -205,16 +218,7 @@ def get_task(home: Path, task_id: str, *, tenant_id: str = "") -> Optional[TaskV
     if row is None:
         return None
     view = _row_to_task(row)
-    if tenant_id:
-        # ``view.tenant_id and ...`` short-circuited on an unstamped row, handing it to
-        # every tenant that asked. Kept as the default for the single-tenant case it was
-        # written for; refused outright under strict tenancy.
-        if view.tenant_id:
-            if view.tenant_id != tenant_id:
-                return None
-        elif _strict_tenancy():
-            return None
-    return view
+    return view if belongs_to(view.tenant_id, tenant_id) else None
 
 
 def store_status(home: Path) -> tuple[bool, str]:

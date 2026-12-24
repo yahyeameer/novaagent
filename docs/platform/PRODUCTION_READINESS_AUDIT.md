@@ -113,6 +113,11 @@ record. Phase 2's approval design already anticipates a human gate; this is the 
 > scenario. Two bugs surfaced while fixing it: adoption silently never completed
 > because the unchanged fast path skipped the rewrite, and `apply_bundle` was
 > discarding every per-agent `MaterializeResult.warning` — both fixed.
+>
+> Widened later: the check compared only agents of the same name, so a second tenant with
+> different agent names still got in. The adapter now refuses a home that holds any other
+> tenant's agent, for reads as well as writes, and `nova restore` refuses another tenant's
+> archive.
 
 
 Verified empirically. Applying two different tenant bundles to one `$NOVA_HOME`:
@@ -223,6 +228,15 @@ from the process environment on a host with more than one agent.
 
 > Closed alongside 4. `list_tasks` and `get_task` filter by tenant; rows written
 > before stamping stay visible so a deployment never appears to lose its own work.
+> The work buttons (`decide_work`) follow the same rule, and work is written to the
+> deployment's own board by path rather than to whichever board `HERMES_HOME` names.
+>
+> **What this does not cover.** These checks bind NOVA's tools, not the operating system. An
+> agent with a terminal can read any file its Linux user can, so two clients sharing one user
+> on one machine are not isolated from each other. Give each client its own container or host.
+> The dashboard also trusts any caller from its own machine as a local admin. Where clients
+> share a machine without containers, start each `nova serve` with `--behind-tls-proxy`, which
+> turns that trust off and asks everyone for a token.
 
 
 `work.py::list_tasks` filters only by `assignee`; there is no `tenant` predicate, though the
