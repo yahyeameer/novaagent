@@ -396,6 +396,7 @@ def render_tfvars(
     infrastructure: InfrastructureSpec,
     integrations: Sequence[IntegrationSpec],
     known_agents: Sequence[str] = (),
+    sandbox: Optional[Mapping[str, Any]] = None,
     tags: Optional[Mapping[str, str]] = None,
 ) -> dict[str, Any]:
     """Terraform input for one tenant.
@@ -403,6 +404,8 @@ def render_tfvars(
     ``known_agents`` is checked rather than written: an integration naming an agent the
     bundle does not have is almost always a rename that left the grant behind, and a grant
     with nobody to use it is the kind of thing that survives three audits and then gets used.
+
+    ``sandbox`` is ``SandboxSpec.to_tfvars()``: empty unless the tenant declares one.
     """
     if known_agents:
         known = set(known_agents)
@@ -419,6 +422,7 @@ def render_tfvars(
 
     out: dict[str, Any] = {"tenant_id": tenant_id}
     out.update(infrastructure.to_tfvars())
+    out.update(sandbox or {})
     out["integrations"] = [integration.to_tfvars() for integration in integrations]
     if tags:
         out["tags"] = dict(tags)

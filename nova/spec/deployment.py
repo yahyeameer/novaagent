@@ -39,6 +39,7 @@ from nova.deploy.aws import (
     parse_integrations,
 )
 from nova.errors import SpecError
+from nova.spec.sandbox import SandboxSpec, check_no_conflicting_backend
 
 #: The file a tenant bundle declares its deployment settings in.
 DEPLOYMENT_FILE = "deployment.yaml"
@@ -336,6 +337,8 @@ class DeploymentSpec:
     #: Empty means the agents reach nothing outside the runtime, which is the default and
     #: the safe one.
     integrations: tuple[IntegrationSpec, ...] = ()
+    #: Where agents run code, when not on the host. Absent changes nothing.
+    sandbox: SandboxSpec = field(default_factory=SandboxSpec)
     source: Optional[Path] = None
 
     def __post_init__(self) -> None:
@@ -361,12 +364,15 @@ class DeploymentSpec:
         runtime_config = _parse_runtime_config(doc, source=source)
         infrastructure = parse_infrastructure(doc.child("infrastructure"))
         integrations = parse_integrations(doc._raw("integrations"), source=source, env=env)
+        sandbox = SandboxSpec.parse(doc.child("sandbox"), default_region=infrastructure.region)
+        check_no_conflicting_backend(sandbox, runtime_config, source=source)
         doc.reject_unknown()
         return cls(
             provider=provider,
             runtime_config=runtime_config,
             infrastructure=infrastructure,
             integrations=integrations,
+            sandbox=sandbox,
             source=source,
         )
 
@@ -384,6 +390,8 @@ class DeploymentSpec:
             # identity — a grant that could be widened without the provenance moving would
             # be a grant nobody could prove the age of.
             out["integrations"] = [i.to_tfvars() for i in self.integrations]
+        if self.sandbox.declared:
+            out["sandbox"] = self.sandbox.to_dict()
         return out
 
 

@@ -38,6 +38,7 @@ from nova.runtime.hermes import provider as _provider
 from nova.spec.deployment import ProviderSpec
 from nova.spec import AgentSpec, IdentitySpec
 from nova.spec.agent import DelegationLimits
+from nova.spec.sandbox import SandboxSpec
 
 #: Filenames inside a profile that belong to the customer or the runtime. NOVA never
 #: creates, modifies or deletes these. Mirrors the runtime's own user-owned exclusions.
@@ -89,6 +90,13 @@ KNOWLEDGE_QUERY = Path(__file__).parents[2] / "knowledge" / "query.py"
 CALLING_PLUGIN_NAME = "nova-calling"
 CALLING_MANIFEST = Path(__file__).parent / "calling_manifest.yaml"
 CALLING_ENTRY = Path(__file__).parent / "calling_tool.py"
+
+#: The sandbox plugin, installed only when the deployment declares a sandbox.
+SANDBOX_PLUGIN_NAME = "nova-sandbox"
+SANDBOX_MANIFEST = Path(__file__).parent / "sandbox_manifest.yaml"
+SANDBOX_ENTRY = Path(__file__).parent / "sandbox_tool.py"
+#: The terminal backend that plugin registers, and ``terminal.backend`` selects.
+SANDBOX_BACKEND = "nova_agentcore"
 
 
 @dataclass(frozen=True)
@@ -249,7 +257,9 @@ def _deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str
     return out
 
 
-def plugins_section(*, policy: bool, knowledge: bool, calling: bool = False) -> dict[str, Any]:
+def plugins_section(
+    *, policy: bool, knowledge: bool, calling: bool = False, sandbox: bool = False
+) -> dict[str, Any]:
     """The ``plugins`` block enabling the plugins NOVA installed for this agent.
 
     **Installing a plugin does not activate it.** The runtime's loader is opt-in —
@@ -270,7 +280,7 @@ def plugins_section(*, policy: bool, knowledge: bool, calling: bool = False) -> 
     """
     enabled = [name for name, wanted in (
         (POLICY_PLUGIN_NAME, policy), (KNOWLEDGE_PLUGIN_NAME, knowledge),
-        (CALLING_PLUGIN_NAME, calling),
+        (CALLING_PLUGIN_NAME, calling), (SANDBOX_PLUGIN_NAME, sandbox),
     ) if wanted]
     if not enabled:
         return {}
@@ -343,6 +353,18 @@ def delegation_section(delegation: DelegationLimits) -> dict[str, Any]:
     return section
 
 
+def terminal_section(config: Mapping[str, Any], *, sandbox: bool) -> dict[str, Any]:
+    """Where commands run, stated only when the deployment declares a sandbox.
+
+    The runtime treats a backend it does not know as an error, not as a reason to use the
+    host, so this fails closed even if the plugin never loads.
+    """
+    if not sandbox:
+        return {}
+    terminal = {k: v for k, v in (config.get("terminal") or {}).items() if k != "env_type"}
+    return {"terminal": {**terminal, "backend": SANDBOX_BACKEND}}
+
+
 def build_config(
     spec: AgentSpec,
     *,
@@ -351,6 +373,7 @@ def build_config(
     provider: Optional[ProviderSpec] = None,
     runtime_config: Optional[Mapping[str, Any]] = None,
     calling: bool = False,
+    sandbox: bool = False,
 ) -> dict[str, Any]:
     """The runtime ``config.yaml`` body for one agent.
 
@@ -364,7 +387,8 @@ def build_config(
     """
     config: dict[str, Any] = {}
 
-    section = plugins_section(policy=policy, knowledge=knowledge, calling=calling)
+    section = plugins_section(
+        policy=policy, knowledge=knowledge, calling=calling, sandbox=sandbox)
     servers, granted_plugins, _ = extension_sections(spec)
     if granted_plugins:
         # MERGED, never replaced. ``section`` carries the enable for NOVA's own policy and
@@ -391,6 +415,8 @@ def build_config(
     # this ordering is the second half of that guarantee.
     if runtime_config:
         config.update(_deep_merge(config, dict(runtime_config)))
+
+    config.update(terminal_section(config, sandbox=sandbox))
 
     # ``provider`` is the RESOLVED answer — tenant defaults already merged under this
     # agent's own overrides by ``TenantBundle.provider_for``. Re-applying ``spec.model`` on
@@ -660,6 +686,29 @@ def build_knowledge_config(
     }
 
 
+def build_sandbox_config(
+    spec: AgentSpec, sandbox: SandboxSpec, *, tenant_id: str
+) -> Optional[dict[str, Any]]:
+    """The sandbox this agent runs code in, as the plugin will read it. None when undeclared.
+
+    Checked against the tenant again here, because this is the point where a sandbox id
+    becomes something an agent will use.
+    """
+    if not sandbox.declared:
+        return None
+    if not tenant_id:
+        raise RuntimeAdapterError("a sandbox needs a tenant to belong to, and none was given")
+    sandbox.check_tenant(tenant_id)
+    return {
+        "version": 1,
+        "tenant_id": tenant_id,
+        "agent_id": spec.id,
+        "region": sandbox.region,
+        "code_interpreter_id": sandbox.code_interpreter_id,
+        "session_seconds": sandbox.session_seconds,
+    }
+
+
 def plan_writes(
     spec: AgentSpec,
     paths: HermesPaths,
@@ -670,6 +719,7 @@ def plan_writes(
     runtime_config: Optional[Mapping[str, Any]] = None,
     tenant_id: str = "",
     calling: Optional[dict[str, Any]] = None,
+    sandbox: Optional[dict[str, Any]] = None,
 ) -> dict[Path, str]:
     """Every file this materialization would write, as path -> content.
 
@@ -684,6 +734,7 @@ def plan_writes(
             provider=provider,
             runtime_config=runtime_config,
             calling=bool(calling),
+            sandbox=bool(sandbox),
         ),
         sort_keys=True,
         default_flow_style=False,
@@ -738,6 +789,15 @@ def plan_writes(
         writes[calling_dir / "plugin.yaml"] = CALLING_MANIFEST.read_text(encoding="utf-8")
         writes[calling_dir / "__init__.py"] = CALLING_ENTRY.read_text(encoding="utf-8")
 
+    # The grant names the tenant's sandbox and holds no credential.
+    if sandbox:
+        sandbox_dir = paths.sandbox_plugin_dir(spec.id)
+        writes[paths.sandbox_config_path(spec.id)] = (
+            json.dumps(sandbox, indent=2, sort_keys=True) + "\n"
+        )
+        writes[sandbox_dir / "plugin.yaml"] = SANDBOX_MANIFEST.read_text(encoding="utf-8")
+        writes[sandbox_dir / "__init__.py"] = SANDBOX_ENTRY.read_text(encoding="utf-8")
+
     provenance = replace(provenance, written=_written_digest(writes, paths.profile_dir(spec.id)))
     writes[paths.provenance_path(spec.id)] = json.dumps(provenance.to_dict(), indent=2) + "\n"
     return writes
@@ -780,6 +840,7 @@ def materialize(
     tenant_id: str = "",
     dry_run: bool = False,
     calling: Optional[dict[str, Any]] = None,
+    sandbox: Optional[dict[str, Any]] = None,
 ) -> MaterializeResult:
     """Create or update one agent's profile. Idempotent.
 
@@ -808,7 +869,7 @@ def materialize(
     digest = _combined_digest(spec, policy, knowledge, calling)
     writes = plan_writes(
         spec, paths, identity, policy, knowledge, provider, runtime_config, tenant_id,
-        calling=calling,
+        calling=calling, sandbox=sandbox,
     )
 
     # An unstamped marker must be rewritten even when nothing else changed, or adoption

@@ -85,6 +85,13 @@ Permission to create the resources listed above — IAM roles and policies, EC2,
 CloudWatch Logs — in one account. Not `AdministratorAccess`, and not a permanent one: a
 role their pipeline assumes for the duration of the apply is the intended shape.
 
+### Optional: a sandbox for running code
+
+A `sandbox:` block in the bundle makes this module create one AgentCore Code Interpreter for
+the tenant (`sandbox.tf`) and lets the runtime role use that one and no other. It is off by
+default. The operator then also needs permission to create a CloudFormation stack and a code
+interpreter. Setup is in [`docs/platform/AWS_SANDBOX.md`](../../docs/platform/AWS_SANDBOX.md).
+
 ## Deliberate constraints
 
 **Single node.** State is SQLite on an attached volume. SQLite's guarantees hold across

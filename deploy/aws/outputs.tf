@@ -32,3 +32,8 @@ output "state_volume_id" {
   description = "The volume holding NOVA's state, including the audit log."
   value       = aws_ebs_volume.state.id
 }
+
+output "code_sandbox_id" {
+  description = "Put this in deployment.yaml as sandbox.code_interpreter_id. Empty when no sandbox was asked for."
+  value       = one([for stack in aws_cloudformation_stack.code_sandbox : stack.outputs["Id"]])
+}
