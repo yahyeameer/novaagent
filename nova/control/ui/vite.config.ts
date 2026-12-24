@@ -12,7 +12,10 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "..", "static"),
     emptyOutDir: false, // app.css/app.js from the previous dashboard are removed deliberately
-    rollupOptions: { output: { entryFileNames: "assets/[name]-[hash].js",
+    // Libraries in a file of their own: they rarely change, so an edit to the interface does
+    // not commit another copy of React, and each file stays under the repository's blob limit.
+    rollupOptions: { output: { codeSplitting: { groups: [{ name: "vendor", test: /node_modules/ }] },
+                               entryFileNames: "assets/[name]-[hash].js",
                                chunkFileNames: "assets/[name]-[hash].js",
                                assetFileNames: "assets/[name]-[hash][extname]" } },
   },
