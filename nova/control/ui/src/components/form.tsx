@@ -10,7 +10,7 @@
  */
 
 import * as React from "react";
-import { Check } from "lucide-react";
+import { Ban, Check } from "lucide-react";
 
 const INPUT =
   "border-glass-border bg-glass text-ink focus-visible:ring-info/50 w-full rounded-lg border " +
@@ -102,11 +102,12 @@ export function Toggle({
  *  come from the tenant's policy or the runtime's registry, and a free-text field would
  *  let somebody name a permission that does not exist and learn about it at save time. */
 export function ChipSelect({
-  label, hint, options, selected, onChange, emptyNote, describe,
+  label, hint, options, selected, onChange, emptyNote, refusing,
 }: {
   label: string; hint?: React.ReactNode; options: string[]; selected: string[];
   onChange: (next: string[]) => void; emptyNote?: string;
-  describe?: (id: string) => string | undefined;
+  /** Being chosen means being refused, so it must not wear the colour of something working. */
+  refusing?: boolean;
 }) {
   const chosen = new Set(selected);
   return (
@@ -122,18 +123,18 @@ export function ChipSelect({
             return (
               <button
                 key={option} type="button" aria-pressed={on}
-                title={describe?.(option)}
                 onClick={() =>
                   onChange(on ? selected.filter((s) => s !== option) : [...selected, option])
                 }
                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-1
                             font-mono text-[11.5px] transition-colors ${
                   on
-                    ? "border-running/40 bg-running/10 text-running"
+                    ? refusing ? "border-blocked/40 bg-blocked/10 text-blocked"
+                      : "border-running/40 bg-running/10 text-running"
                     : "border-glass-border text-ink-muted hover:text-ink"
                 }`}
               >
-                {on ? <Check className="size-3" /> : null}
+                {on ? refusing ? <Ban className="size-3" /> : <Check className="size-3" /> : null}
                 {option}
               </button>
             );

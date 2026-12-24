@@ -295,6 +295,24 @@
   }
   .interactive:active { transform: translateY(0) scale(0.995); transition-duration: 90ms; }
 
+  /* A catalogue entry, on or off. On is a place the accent marks, not a state colour: being
+     selected says nothing about whether anything is running. */
+  .tile:hover { border-color: var(--glass-border-lit); }
+  .tile .mark { transition: background-color 200ms ease, color 200ms ease; }
+  .tile:hover .mark { background-color: color-mix(in oklab, var(--light) 10%, transparent); }
+  .tile-on .mark { color: var(--ink); }
+  .glass.tile-on {
+    border-color: color-mix(in oklab, var(--light) 55%, transparent);
+    background: color-mix(in oklab, var(--light) 9%, var(--glass-1));
+  }
+  .tick {
+    color: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--glass-border-lit);
+    transition: background-color 180ms ease, color 180ms ease, transform 260ms var(--ease);
+  }
+  .tile:hover .tick { transform: scale(1.08); }
+  .tile-on .tick { color: var(--action-ink); background: var(--action); box-shadow: none; }
+
   /* A row inside a pane: it answers the pointer without lifting off. */
   .row { transition: background-color 160ms ease; }
   .row:hover { background: color-mix(in oklab, var(--light) 8%, transparent); }
@@ -431,6 +449,16 @@
 
   /* A white button throwing white light reads as a smudge. */
   .stage .btn-primary, .stage .btn-primary:hover:not(:disabled) { box-shadow: 0 10px 22px -12px oklch(0 0 0 / 80%); }
+
+  /* Sixty filled buttons in a grid is a wall of them. The one on the card you are pointing
+     at, or have tabbed to, takes the accent; the rest stay quiet. */
+  .btn-offer { transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease,
+    transform 200ms var(--ease), box-shadow 200ms ease; }
+  :is(.tile:hover .btn-offer, .btn-offer:focus-visible):not(:disabled) {
+    color: var(--action-ink);
+    background: var(--action);
+    border-color: transparent;
+  }
 
   .btn-danger { color: var(--blocked); --light: var(--blocked); }
 

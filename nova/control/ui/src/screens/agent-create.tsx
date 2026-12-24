@@ -21,6 +21,7 @@ import { ArrowLeft, ArrowRight, Check, Loader2, Plus } from "lucide-react";
 
 import { GlassPanel, SectionHeader } from "@/components/glass";
 import { ChipSelect, TextArea, TextInput } from "@/components/form";
+import { ToolPicker } from "@/components/catalog";
 import { post } from "@/lib/api";
 import { SaveResult, type SaveState } from "@/lib/editing";
 import { usePanel } from "@/lib/hooks";
@@ -232,13 +233,11 @@ export function CreateAgent({
 
         {step === "Capabilities" ? (
           <div className="space-y-6">
-            <ChipSelect
-              label="Toolsets" options={choices.toolsets.map((t: any) => t.id)}
-              selected={draft.toolsets} onChange={(toolsets) => set({ toolsets })}
-              describe={(id) => choices.toolsets.find((t: any) => t.id === id)?.description}
-              hint={`${choices.toolsets.length} groups, from the runtime's own registry.`}
-              emptyNote="This runtime does not publish a toolset registry."
-            />
+            <div className="space-y-2">
+              <p className="text-ink text-[12.5px] font-medium">Toolsets</p>
+              <ToolPicker choices={choices.toolsets} selected={draft.toolsets}
+                          onChange={(toolsets) => set({ toolsets })} />
+            </div>
             <ChipSelect
               label="Permissions" options={choices.permissions}
               selected={draft.permissions} onChange={(permissions) => set({ permissions })}
