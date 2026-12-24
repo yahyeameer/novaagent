@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Phone } from "lucide-react";
+import { ChevronDown, Phone } from "lucide-react";
 import { Chip, GlassCard, StatusPill } from "@/components/glass";
 import { PanelBody } from "@/components/panel";
 import { usePanel } from "@/lib/hooks";
@@ -11,6 +11,9 @@ import { commsLabel, commsState, type CallDetail, type CallRow } from "./comms-t
 /** Live actions the API accepts, by call state. The server re-checks; this only decides
  *  which buttons are worth showing. */
 const CAN_END = new Set(["initiated", "ringing", "answered", "session_connected", "transferred"]);
+
+/** States in which somebody is actually talking. */
+const ON_THE_LINE = new Set(["session_connected", "transferred"]);
 
 export function CallsTab({ nonce, changed }: { nonce: number; changed: () => void }) {
   const calls = usePanel<{ calls: CallRow[]; active: number }>("/communications/calls", 8000, nonce);
@@ -33,7 +36,7 @@ export function CallsTab({ nonce, changed }: { nonce: number; changed: () => voi
                     setOpen(open === call.call_id ? null : call.call_id);
                   }
                 }}>
-                <StatusPill state={commsState(call.status)} className="mt-0.5 w-[150px] shrink-0 justify-start">
+                <StatusPill state={commsState(call.status)} live={ON_THE_LINE.has(call.status)} className="mt-0.5 w-[150px] shrink-0 justify-start">
                   {commsLabel(call.status)}
                 </StatusPill>
                 <div className="min-w-0 flex-1">
@@ -46,6 +49,8 @@ export function CallsTab({ nonce, changed }: { nonce: number; changed: () => voi
                 <Hint text={absoluteIso(call.created_at)}>
                   <span className="text-ink-faint shrink-0 text-[11.5px]">{sinceIso(call.created_at)}</span>
                 </Hint>
+                <ChevronDown aria-hidden className={`text-ink-faint size-4 shrink-0 transition-transform duration-300 ${
+                  open === call.call_id ? "rotate-180" : ""}`} />
               </GlassCard>
               {open === call.call_id ? <CallDetailView call={call} changed={changed} /> : null}
             </div>
@@ -59,7 +64,7 @@ export function CallsTab({ nonce, changed }: { nonce: number; changed: () => voi
 function CallDetailView({ call, changed }: { call: CallRow; changed: () => void }) {
   const detail = usePanel<CallDetail>(`/communications/calls/${call.call_id}`, 0);
   return (
-    <div className="border-glass-border mt-1 ml-4 space-y-3 border-l pl-4 pt-2 pb-3">
+    <div className="rise border-glass-border mt-1 ml-4 space-y-3 border-l pl-4 pt-2 pb-3">
       <PanelBody state={detail}>
         {(d) => (
           <>

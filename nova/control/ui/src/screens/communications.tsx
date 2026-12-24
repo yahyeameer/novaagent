@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Tabs } from "@/components/tabs";
 import { ApprovalsTab } from "./comms-approvals";
 import { CallsTab } from "./comms-calls";
 import { DelegationsTab, HistoryTab, SpendTab } from "./comms-history";
@@ -19,16 +20,7 @@ export function CommunicationsScreen() {
   const changed = () => setNonce((n) => n + 1);
   return (
     <div className="space-y-5">
-      <div role="tablist" aria-label="Communications" className="flex flex-wrap gap-1.5">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium ${
-              tab === t.id ? "glass-solid text-ink" : "text-ink-faint hover:text-ink"}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Communications" tabs={TABS} value={tab} onChange={setTab} />
       {tab === "calls" ? <CallsTab nonce={nonce} changed={changed} />
         : tab === "approvals" ? <ApprovalsTab nonce={nonce} changed={changed} />
         : tab === "history" ? <HistoryTab nonce={nonce} />

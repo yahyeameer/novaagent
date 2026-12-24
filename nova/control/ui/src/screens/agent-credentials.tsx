@@ -160,7 +160,7 @@ export function AgentCredentials({ agentId }: { agentId: string }) {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button" onClick={save} disabled={!dirty || busy}
-              className="glass-solid text-ink inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
+              className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold disabled:opacity-40"
             >
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
               {busy ? "Saving credentials…" : "Save credentials"}

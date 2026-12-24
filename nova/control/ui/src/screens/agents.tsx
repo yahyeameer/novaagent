@@ -7,10 +7,11 @@ import { AgentExtensions } from "@/screens/agent-extensions";
 import { AgentLifecycle } from "@/screens/agent-lifecycle";
 import { AgentSchedules } from "@/screens/agent-schedules";
 import { SoulEditor } from "@/screens/soul";
-import { ArrowLeft, BookOpen, Boxes, ShieldCheck } from "lucide-react";
-import { Chip, EmptyState, GlassCard, GlassPanel, SectionHeader, StatusPill } from "@/components/glass";
+import { ArrowLeft, ArrowUpRight, BookOpen, Boxes, ShieldCheck } from "lucide-react";
+import { AgentMark, Chip, EmptyState, GlassCard, GlassPanel, SectionHeader, StatusPill } from "@/components/glass";
 import { Hint, InfoDot } from "@/components/tooltip";
 import { PanelBody } from "@/components/panel";
+import { Tabs } from "@/components/tabs";
 import { decisionLabel, initials, since, taskLabel, taskState } from "@/lib/state";
 import { plural } from "@/lib/api";
 import type { Loaded } from "@/lib/api";
@@ -45,7 +46,7 @@ export function AgentCard({
 
   return (
     <GlassCard
-      className="w-full cursor-pointer p-4 text-left"
+      className="flex h-full w-full flex-col p-4 text-left"
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -53,23 +54,21 @@ export function AgentCard({
       aria-label={`Open ${agent.display_name ?? agent.id}`}
     >
       <div className="flex items-start gap-3">
-        <div className="glass-solid mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg text-[12px] font-semibold">
-          {initials(agent.display_name ?? agent.id)}
-        </div>
+        <AgentMark text={initials(agent.display_name ?? agent.id)} state={state} />
         <div className="min-w-0 flex-1">
-          <div className="text-ink truncate text-[14px] leading-tight font-semibold">
+          <div dir="auto" className="text-ink truncate pt-0.5 text-[14.5px] leading-tight font-bold tracking-tight">
             {agent.display_name ?? agent.id}
           </div>
-          <div className="text-ink-faint truncate font-mono text-[11px]">{agent.id}</div>
+          <div className="text-ink-faint mt-0.5 truncate text-[12px]">{agent.id}</div>
         </div>
         {agent.in_sync === false ? (
           <Hint text="The runtime holds a different configuration from the one this bundle declares. Re-apply to reconcile.">
             <StatusPill state="blocked">Drifted</StatusPill>
           </Hint>
-        ) : null}
+        ) : <ArrowUpRight aria-hidden className="reveal text-ink-muted size-4 shrink-0" />}
       </div>
 
-      <div className="mt-3">
+      <div className="mt-3.5">
         <StatusPill state={state}>{label}</StatusPill>
       </div>
 
@@ -83,7 +82,7 @@ export function AgentCard({
         </p>
       ) : null}
 
-      <div className="border-glass-border mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
         {reaching.map((c) => <Chip key={c.id}>{c.provider_label ?? c.provider}</Chip>)}
         {(agent.knowledge_sources ?? []).length ? (
           <Chip>{plural(agent.knowledge_sources!.length, "corpus", "corpora")}</Chip>
@@ -102,8 +101,10 @@ export function AgentCard({
 }
 
 export function AgentsScreen({
-  agents, tasks, channels, onOpen, limit,
+  agents, tasks, channels, onOpen, limit, compact,
 }: {
+  /** Beside another column rather than across the page: two to a row, not three. */
+  compact?: boolean;
   agents: Loaded<{ agents: Agent[] }>; tasks: Task[]; channels: Channel[];
   onOpen: (id: string) => void;
   /** Cap the preview. The Overview shows a sample beside the rest of the dashboard;
@@ -121,7 +122,7 @@ export function AgentsScreen({
       }}
     >
       {(data) => (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={`grid gap-4 sm:grid-cols-2 ${compact ? "2xl:grid-cols-3" : "xl:grid-cols-3"}`}>
           {(limit ? data.agents.slice(0, limit) : data.agents).map((agent) => (
             <AgentCard key={agent.id} agent={agent} tasks={tasks} channels={channels}
                        onOpen={() => onOpen(agent.id)} />
@@ -180,21 +181,21 @@ export function AgentDetail({
     <div className="space-y-5">
       <button
         type="button" onClick={onBack}
-        className="text-ink-faint hover:text-ink inline-flex items-center gap-1.5 text-[12.5px] transition-colors"
+        className="text-ink-muted hover:text-ink group inline-flex items-center gap-1.5 text-[13px] font-semibold transition-colors"
       >
-        <ArrowLeft className="size-3.5" /> All agents
+        <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-0.5" /> All agents
       </button>
 
-      <GlassPanel elevated className="p-5">
-        <div className="flex flex-wrap items-start gap-4">
-          <div className="glass-solid grid size-12 shrink-0 place-items-center rounded-xl text-[15px] font-semibold">
-            {initials(agent.display_name ?? agent.id)}
-          </div>
+      <section className="stage stage-hero grain rounded-[20px] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start gap-5">
+          <AgentMark large text={initials(agent.display_name ?? agent.id)}
+            state={agent.enabled === false ? "neutral" : attention.length ? "waiting"
+              : running.length ? "running" : "neutral"} />
           <div className="min-w-0 flex-1">
-            <h2 className="text-ink text-lg leading-tight font-semibold tracking-tight">
+            <h2 className="text-ink text-[24px] leading-tight font-bold tracking-[-0.025em]">
               {agent.display_name ?? agent.id}
             </h2>
-            <p className="text-ink-faint mt-0.5 font-mono text-[11.5px]">{agent.id}</p>
+            <p className="text-ink-faint mt-1 text-[12.5px]">{agent.id}</p>
             {agent.description ? (
               <p className="text-ink-muted mt-2 max-w-2xl text-[13px] leading-relaxed">
                 {agent.description}
@@ -220,23 +221,9 @@ export function AgentDetail({
             {agent.in_sync === false ? <StatusPill state="blocked">Drifted from bundle</StatusPill> : null}
           </div>
         </div>
-      </GlassPanel>
+      </section>
 
-      <div role="tablist" aria-label="Agent sections" className="flex flex-wrap gap-1">
-        {tabs.map((t) => (
-          <button
-            key={t.id} role="tab" type="button"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-              tab === t.id ? "glass-solid text-ink" : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            {t.label}
-            {t.count !== undefined ? <span className="text-ink-faint ml-1.5">{t.count}</span> : null}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Agent sections" tabs={tabs} value={tab} onChange={setTab} />
 
       {/* Editors bring their own panels: they are forms, not lists, and nesting them inside
           the shared one would double the border and the padding. */}

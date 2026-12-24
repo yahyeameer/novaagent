@@ -55,6 +55,9 @@ MAX_BODY_BYTES = 64 * 1024
 logger = logging.getLogger("nova.control")
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+# Not in every Python's built-in table, and a slim container has no system one to fall back on.
+mimetypes.add_type("font/woff2", ".woff2")
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 #: Served on every response. The dashboard is same-origin and needs nothing exotic; a

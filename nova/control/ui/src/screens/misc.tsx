@@ -530,8 +530,11 @@ export function KnowledgeScreen({
 /* ── Channels ─────────────────────────────────────────────────────────────── */
 
 export function ChannelsScreen({
-  channels,
-}: { channels: Loaded<{ declared: boolean; channel_delivery: boolean; channels: Channel[]; catalogue: any[] }> }) {
+  channels, connectedOnly,
+}: {
+  /** The Overview's version: what is wired up, side by side, without the catalogue of
+   *  everything that could be. */
+  connectedOnly?: boolean; channels: Loaded<{ declared: boolean; channel_delivery: boolean; channels: Channel[]; catalogue: any[] }> }) {
   return (
     <PanelBody state={channels} empty={(d) =>
       // Only a runtime that cannot deliver at all is a dead end. "Nothing connected yet" is
@@ -539,9 +542,12 @@ export function ChannelsScreen({
       !d.channel_delivery ? {
         title: "This runtime cannot deliver channels",
         detail: "A declared channel would be carried and never delivered, so none are offered.",
+      } : connectedOnly && !d.channels.length ? {
+        title: "No channel connected yet",
+        detail: "Connect one and customers can talk to your workforce where they already are.",
       } : null}>
       {(data) => (
-        <div className="space-y-4">
+        <div className={connectedOnly ? "grid gap-4 md:grid-cols-2 xl:grid-cols-3" : "space-y-4"}>
           {data.channels.map((channel) => {
             const missing = Object.entries(channel.missing_by_agent ?? {})
               .filter(([, names]) => (names as string[])?.length);
@@ -626,10 +632,12 @@ export function ChannelsScreen({
             );
           })}
 
-          <ChannelCatalogue
-            catalogue={data.catalogue ?? []}
-            connected={new Set(data.channels.map((c: any) => c.provider))}
-          />
+          {connectedOnly ? null : (
+            <ChannelCatalogue
+              catalogue={data.catalogue ?? []}
+              connected={new Set(data.channels.map((c: any) => c.provider))}
+            />
+          )}
         </div>
       )}
     </PanelBody>

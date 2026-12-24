@@ -86,7 +86,7 @@ export function Toggle({
       <input
         id={id} type="checkbox" checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="accent-info mt-0.5 size-4 shrink-0"
+        className="switch shrink-0"
       />
       <div>
         <label htmlFor={id} className="text-ink block text-[12.5px] font-medium">

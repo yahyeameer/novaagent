@@ -192,7 +192,7 @@ function CreateAutomation({
             Cancel
           </button>
           <button type="submit" disabled={busy}
-            className="interactive glass-solid text-ink hover:border-glass-border-lit inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors disabled:opacity-50">
+            className="btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">
             {busy ? "Declaring…" : "Declare automation"}
           </button>
         </div>
@@ -263,7 +263,7 @@ function EditAutomation({
             await onUpdate(updates);
             onDone();
           }}
-          className="glass-solid text-ink rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-40"
+          className="btn rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-40"
         >
           {busy ? "Updating…" : "Update schedule"}
         </button>
@@ -484,7 +484,7 @@ function AutomationCard({
             type="button"
             disabled={busy}
             onClick={() => onDecide(paused ? "resume" : "pause")}
-            className="interactive glass-solid text-ink hover:border-glass-border-lit inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors disabled:opacity-50"
+            className="btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-50"
           >
             {paused ? <Play className="size-3" /> : <Pause className="size-3" />}
             {busy ? "Working…" : paused ? "Resume" : "Pause"}
@@ -590,7 +590,7 @@ export function AutomationsScreen({
                     {data.counts?.enabled ?? 0} scheduled · {data.counts?.paused ?? 0} paused
                   </span>
                   <button type="button" onClick={() => setCreating(true)}
-                    className="interactive glass-solid text-ink hover:border-glass-border-lit inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors">
+                    className="btn inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold">
                     <Plus className="size-3" /> Declare
                   </button>
                 </div>

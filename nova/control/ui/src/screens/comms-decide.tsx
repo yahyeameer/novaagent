@@ -23,15 +23,15 @@ export function DecideButtons({
       setBusy(false);
     }
   };
-  const button = "glass-solid text-ink rounded-md px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50";
+  const button = "btn rounded-[10px] px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-50";
   return (
     <div className="space-y-1.5">
       <div className="flex gap-2">
-        <button type="button" className={button} disabled={busy} onClick={() => act("approve")}>
+        <button type="button" className={`${button} ${rejectLabel ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={() => act("approve")}>
           {approveLabel}
         </button>
         {rejectLabel ? (
-          <button type="button" className={`${button} text-blocked`} disabled={busy}
+          <button type="button" className={`${button} btn-danger`} disabled={busy}
                   onClick={() => act("reject")}>
             {rejectLabel}
           </button>

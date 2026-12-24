@@ -7,14 +7,17 @@
 import * as React from "react";
 import {
   Activity, Blocks, BookOpen, CalendarClock, Boxes, CircleCheck, Command, Gauge,
-  LayoutDashboard, ListChecks, Moon, Phone, ScrollText, ShieldCheck, Sun, Target, X, Settings2 } from "lucide-react";
+  LayoutDashboard, ListChecks, Moon, Phone, Search, ScrollText, ShieldCheck, Sun, Target, X, Settings2 } from "lucide-react";
 import { GlassPanel, StatusDot } from "@/components/glass";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/tooltip";
+import { useMarker } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
 export type NavItem = {
   id: string;
   label: string;
+  /** Heading this item starts in the rail. Items without one follow the previous. */
+  group?: string;
   icon: React.ComponentType<{ className?: string }>;
   /** Admin-only routes are shown but marked, so a viewer learns the surface exists
    *  and why they cannot see it — rather than wondering what they are missing. */
@@ -30,32 +33,19 @@ export const NAV: NavItem[] = [
   { id: "objectives", label: "Objectives", icon: Target },
   { id: "work", label: "Work", icon: ListChecks },
   { id: "approvals", label: "Approvals", icon: CircleCheck },
-  { id: "activity", label: "Activity", icon: Activity, admin: true },
-  { id: "knowledge", label: "Knowledge", icon: BookOpen },
+  { id: "knowledge", label: "Knowledge", icon: BookOpen, group: "Connections" },
   { id: "channels", label: "Channels", icon: Blocks },
   { id: "communications", label: "Communications", icon: Phone, admin: true },
   { id: "automations", label: "Automations", icon: CalendarClock },
+  { id: "activity", label: "Activity", icon: Activity, admin: true, group: "Oversight" },
   { id: "policies", label: "Policies", icon: ShieldCheck, admin: true },
   { id: "usage", label: "Usage", icon: Gauge, admin: true },
   { id: "settings", label: "Settings", icon: Settings2 },
 ];
 
-/** Two slow light fields behind everything. Fixed, blurred, and never over content —
- *  it is atmosphere, not decoration competing for attention. */
+/** The page behind the glass. Fixed and still; see `.canvas` for why it does not move. */
 export function Atmosphere() {
-  return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      <div className="absolute inset-0 bg-[var(--canvas)]" />
-      <div
-        className="bloom-a absolute -top-[20%] -left-[10%] size-[70vw] rounded-full blur-[120px]"
-        style={{ background: "radial-gradient(circle, var(--bloom-a), transparent 66%)" }}
-      />
-      <div
-        className="bloom-b absolute -right-[15%] -bottom-[25%] size-[65vw] rounded-full blur-[130px]"
-        style={{ background: "radial-gradient(circle, var(--bloom-b), transparent 66%)" }}
-      />
-    </div>
-  );
+  return <div aria-hidden className="canvas grain pointer-events-none fixed inset-0 -z-10 overflow-hidden" />;
 }
 
 export function Sidebar({
@@ -66,74 +56,70 @@ export function Sidebar({
   /** Same-origin URL for the tenant's stored logo, or undefined for the monogram. */
   logo?: string;
 }) {
+  const [list, marker] = useMarker<HTMLDivElement>(route);
   return (
-    <nav aria-label="Sections" className="flex h-full flex-col gap-1 p-3">
-      <div className="mb-4 flex items-center gap-2.5 px-2 pt-1">
+    <nav aria-label="Sections" className="flex h-full flex-col p-3">
+      <div className="mb-5 flex items-center gap-3 px-2 pt-2">
         {logo ? (
           // Contained, not cropped: a customer's wordmark is not square and cropping one to
           // fit a monogram slot is a worse look than no logo at all.
           <img
             src={logo} alt={product ? `${product} logo` : "Logo"}
-            className="size-8 shrink-0 rounded-lg object-contain"
+            className="size-9 shrink-0 rounded-[10px] object-contain"
           />
         ) : (
           <div
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-[13px] font-bold"
-            style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            className="grid size-9 shrink-0 place-items-center rounded-[10px] text-[15px] font-extrabold"
+            style={{ background: "var(--action)", color: "var(--action-ink)" }}
             aria-hidden
           >
             {(product ?? "N").slice(0, 1).toUpperCase()}
           </div>
         )}
         <div className="min-w-0">
-          <div className="text-ink truncate text-[13px] leading-tight font-semibold">
+          <div className="text-ink truncate text-[14.5px] leading-tight font-bold tracking-tight">
             {product ?? "Control Center"}
           </div>
           <div className="text-ink-faint truncate font-mono text-[10px]">{tenant ?? ""}</div>
         </div>
       </div>
 
-      {items.map((item) => {
-        const active = route === item.id || route.startsWith(`${item.id}/`);
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => go(item.id)}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
-              active
-                ? "glass-solid text-ink"
-                : "text-ink-muted hover:text-ink hover:bg-glass-1",
-            )}
-          >
-            {active ? (
-              <span
-                aria-hidden
-                className="absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-r"
-                style={{ background: "var(--accent)" }}
-              />
-            ) : null}
-            <item.icon className="size-4 shrink-0" />
-            <span className="truncate">{item.label}</span>
-            {item.count ? (
-              <span
+      <div ref={list} className="no-scrollbar relative isolate flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        <span aria-hidden className="marker nav-marker rounded-[10px]" style={marker} />
+        {items.map((item) => {
+          const active = route === item.id || route.startsWith(`${item.id}/`);
+          return (
+            <React.Fragment key={item.id}>
+              {item.group ? (
+                <p className="text-ink-faint px-2.5 pt-4 pb-1.5 text-[11px] font-medium">{item.group}</p>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => go(item.id)}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                  // ink-muted, not ink-faint: at 10px this is small text, so it needs
-                  // 4.5:1, and the faint tier sits just under that on the tinted pill.
-                  item.urgent
-                    ? "bg-waiting/15 text-waiting"
-                    : "bg-glass-1 text-ink-muted",
+                  "group flex shrink-0 items-center gap-3 rounded-[10px] px-2.5 py-2 text-[13px] font-semibold transition-colors duration-200",
+                  active ? "text-ink" : "text-ink-muted hover:text-ink hover:bg-white/6",
                 )}
               >
-                {item.count}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
+                <item.icon className={cn("size-[17px] shrink-0 transition-[color,transform] duration-300",
+                  active ? "text-[var(--stage-spark)]" : "group-hover:translate-x-0.5")} />
+                <span className="truncate">{item.label}</span>
+                {item.count ? (
+                  <span
+                    className={cn(
+                      "ml-auto min-w-5 rounded-full px-1.5 py-1 text-center text-[10.5px] leading-none font-bold",
+                      item.urgent ? "bg-waiting text-[oklch(0.2_0.05_70)]" : "bg-white/10 text-ink",
+                    )}
+                  >
+                    {item.count}
+                  </span>
+                ) : null}
+              </button>
+            </React.Fragment>
+          );
+        })}
+      </div>
     </nav>
   );
 }
@@ -142,34 +128,34 @@ export function TopBar({
   title, subtitle, runtime, healthy, theme, onToggleTheme, onOpenCommand,
 }: {
   title: string; subtitle?: string; runtime?: string; healthy?: boolean;
-  theme: "dark" | "light"; onToggleTheme: () => void; onOpenCommand: () => void;
+  theme: "dark" | "light"; onToggleTheme: (from: { x: number; y: number }) => void; onOpenCommand: () => void;
 }) {
   return (
-    <header className="border-glass-border sticky top-0 z-30 border-b backdrop-blur-xl">
-      <div className="flex items-center gap-4 px-6 py-3.5">
+    <header className="topbar sticky top-0 z-30">
+      <div className="mx-auto flex max-w-[1400px] items-center gap-3 px-4 py-4 sm:px-6">
         <div className="min-w-0 flex-1">
-          <h1 className="text-ink truncate text-[15px] leading-tight font-semibold tracking-tight">
+          <h1 className="text-ink truncate text-[21px] leading-tight font-bold tracking-[-0.02em]">
             {title}
           </h1>
           {subtitle ? (
-            <p className="text-ink-faint truncate text-[12.5px] leading-snug">{subtitle}</p>
+            <p className="text-ink-faint mt-0.5 truncate text-[13px] leading-snug">{subtitle}</p>
           ) : null}
         </div>
 
         <button
           type="button"
           onClick={onOpenCommand}
-          className="glass text-ink-faint hover:text-ink-muted hidden items-center gap-2 rounded-lg px-3 py-1.5 text-[12px] transition-colors md:flex"
+          className="btn hidden h-9 items-center gap-2 rounded-[10px] pr-2 pl-3 text-[12.5px] font-medium md:flex"
         >
-          <Command className="size-3.5" />
-          <span>Jump to…</span>
-          <kbd className="glass-solid text-ink-faint rounded px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
+          <Search className="text-ink-faint size-4" />
+          <span className="text-ink-muted pr-6">Jump to…</span>
+          <kbd className="well text-ink-muted rounded-md px-1.5 py-1 text-[10.5px] leading-none font-semibold">⌘K</kbd>
         </button>
 
         {runtime ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="glass hidden items-center gap-2 rounded-full px-2.5 py-1 text-[11.5px] sm:flex">
+              <div className="glass-solid hidden h-9 items-center gap-2.5 rounded-[10px] px-3 text-[12.5px] font-medium sm:flex">
                 <StatusDot state={healthy === false ? "blocked" : "running"} />
                 <span className="text-ink-muted">{runtime}</span>
               </div>
@@ -184,9 +170,12 @@ export function TopBar({
 
         <button
           type="button"
-          onClick={onToggleTheme}
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            onToggleTheme({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+          }}
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          className="glass text-ink-muted hover:text-ink rounded-lg p-2 transition-colors"
+          className="btn grid size-9 shrink-0 place-items-center rounded-[10px]"
         >
           {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
@@ -226,6 +215,12 @@ export function CommandBar({
 
   React.useEffect(() => setCursor(0), [query]);
 
+  // Arrowing past the fold brings the row with it.
+  const listRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    listRef.current?.children[cursor]?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
+
   if (!open) return null;
 
   const choose = (index: number) => {
@@ -247,11 +242,11 @@ export function CommandBar({
         type="button"
         aria-label="Close"
         onClick={onClose}
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        className="fade absolute inset-0 cursor-default bg-[oklch(0.14_0.05_264/46%)] backdrop-blur-[3px]"
       />
-      <GlassPanel elevated className="relative w-full max-w-lg overflow-hidden rounded-2xl">
+      <GlassPanel elevated className="pop relative w-full max-w-xl overflow-hidden rounded-2xl">
         <div className="border-glass-border flex items-center gap-3 border-b px-4 py-3">
-          <Command className="text-ink-faint size-4 shrink-0" />
+          <Search className="text-ink-faint size-[18px] shrink-0" />
           <input
             ref={inputRef}
             value={query}
@@ -264,13 +259,13 @@ export function CommandBar({
             }}
             placeholder="Jump to a section, agent, objective or channel…"
             aria-label="Search sections and loaded records"
-            className="text-ink placeholder:text-ink-faint flex-1 bg-transparent text-sm outline-none"
+            className="text-ink placeholder:text-ink-faint flex-1 bg-transparent py-1 text-[15px] font-medium outline-none"
           />
           <button type="button" onClick={onClose} aria-label="Close" className="text-ink-faint hover:text-ink">
             <X className="size-4" />
           </button>
         </div>
-        <div className="max-h-[52vh] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2">
           {matches.length === 0 ? (
             <p className="text-ink-faint px-3 py-6 text-center text-[13px]">
               Nothing loaded matches “{query}”.
@@ -283,15 +278,16 @@ export function CommandBar({
                 onMouseEnter={() => setCursor(index)}
                 onClick={() => choose(index)}
                 className={cn(
-                  "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] transition-colors",
-                  index === cursor ? "glass-solid text-ink" : "text-ink-muted",
+                  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13.5px] font-medium",
+                  index === cursor ? "palette-on text-ink" : "text-ink-muted",
                 )}
               >
+                <GroupIcon id={item.id} group={item.group} />
                 <span className="truncate">{item.label}</span>
                 {item.hint ? (
                   <span className="text-ink-faint ml-auto truncate text-[11px]">{item.hint}</span>
                 ) : null}
-                <span className="text-ink-faint shrink-0 text-[10px] tracking-wide uppercase">
+                <span className={cn("text-ink-faint shrink-0 text-[11.5px]", !item.hint && "ml-auto")}>
                   {item.group}
                 </span>
               </button>
@@ -301,6 +297,11 @@ export function CommandBar({
       </GlassPanel>
     </div>
   );
+}
+
+function GroupIcon({ id, group }: { id: string; group: string }) {
+  const Icon = NAV.find((n) => (group === "Section" ? n.id === id : id.startsWith(n.id)))?.icon ?? Command;
+  return <Icon className="text-ink-faint size-4 shrink-0" />;
 }
 
 export { ScrollText };

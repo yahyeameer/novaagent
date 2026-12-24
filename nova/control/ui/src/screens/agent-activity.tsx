@@ -53,7 +53,7 @@ export function AgentActivity({ agentId }: { agentId: string }) {
       <GlassPanel className="p-5">
         <p className="text-blocked text-[13px]"><b>Activity could not be read.</b> {activity.message}</p>
         <button type="button" onClick={() => setNonce((n) => n + 1)}
-          className="glass-solid text-ink mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium">
+          className="btn mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold">
           <RefreshCw className="size-3.5" /> Try again
         </button>
       </GlassPanel>
